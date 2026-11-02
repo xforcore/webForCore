@@ -153,13 +153,31 @@ namespace Microsoft.AspNetCore.Builder
 			}
 		}
 
+		// webForCore: starts in a row that shut down while they started, before a request gets the last one (and a 503).
+		const int MaxStartAttempts = 5;
+
 		Application GetApplication()
 		{
 			var app = current;
 			if (app != null) return app;
 			lock (sync)
 			{
-				return current ??= StartApplication();
+				for (int attempt = 1; ; attempt++)
+				{
+					app = current;
+					if (app != null) return app;
+					app = StartApplication();
+					// webForCore: a change while this start was starting shuts it down before it serves a request (#49); on
+					// IIS a new AppDomain starts. OnApplicationShutdown marks it retired and then clears current if it is
+					// current: either it sees this assignment, or the start is retired by the time it is checked here.
+#pragma warning disable 0420 // a volatile field by reference: Interlocked's operations are full fences
+					Interlocked.Exchange(ref current, app);
+					if (Volatile.Read(ref app.Retired) == 0) return app;
+					Interlocked.CompareExchange(ref current, null, app);
+#pragma warning restore 0420
+					if (stopping || attempt == MaxStartAttempts) return app;
+					logger.LogInformation("Application {AppId} (start {Generation}) shut down while it started: starting it again.", AppId, app.Generation);
+				}
 			}
 		}
 
@@ -208,10 +226,11 @@ namespace Microsoft.AspNetCore.Builder
 		void OnApplicationShutdown(Application app)
 		{
 			if (Interlocked.Exchange(ref app.Retired, 1) != 0) return;
-			lock (sync)
-			{
-				if (current == app) current = null;
-			}
+			// webForCore: not under sync, which GetApplication holds while a start starts: a start shut down while starting
+			// calls this on the thread creating it (#49).
+#pragma warning disable 0420
+			Interlocked.CompareExchange(ref current, null, app);
+#pragma warning restore 0420
 			logger.LogInformation("Application {AppId} (start {Generation}) is shutting down.", AppId, app.Generation);
 			if (stopping) return;
 			if (app.Domain != null)
@@ -256,11 +275,19 @@ namespace Microsoft.AspNetCore.Builder
 					if (domain.Target is PseudoAppDomain pseudo)
 					{
 						// Network change subscriptions too: a request still running when the domain started unloading can add one (#46).
-						int timers = pseudo.ReleaseTimers(), handlers = pseudo.ReleaseProcessEventHandlers() + pseudo.ReleaseNetworkChangeSubscribers(),
-							handles = pseudo.ReleaseSystemWebHandles(), caches = pseudo.ReleaseFrameworkCaches();
-						if (timers + handlers + handles + caches > 0)
-							logger.LogDebug("Application {AppId} (start {Generation}): released {Timers} timers, {Handlers} event handlers, {Handles} GC handles, {Caches} cache entries.",
-								AppId, start, timers, handlers, handles, caches);
+						// This runs on a timer: an exception here would end the process, so a failed release is logged instead.
+						try
+						{
+							int timers = pseudo.ReleaseTimers(), handlers = pseudo.ReleaseProcessEventHandlers() + pseudo.ReleaseNetworkChangeSubscribers(),
+								handles = pseudo.ReleaseSystemWebHandles(), caches = pseudo.ReleaseFrameworkCaches();
+							if (timers + handlers + handles + caches > 0)
+								logger.LogDebug("Application {AppId} (start {Generation}): released {Timers} timers, {Handlers} event handlers, {Handles} GC handles, {Caches} cache entries.",
+									AppId, start, timers, handlers, handles, caches);
+						}
+						catch (Exception e)
+						{
+							logger.LogWarning(e, "Application {AppId} (start {Generation}): releasing its resources failed.", AppId, start);
+						}
 						if (checks == 0)
 							foreach (var error in pseudo.UnloadErrors)
 								logger.LogWarning(error, "Application {AppId} (start {Generation}): releasing its resources failed.", AppId, start);

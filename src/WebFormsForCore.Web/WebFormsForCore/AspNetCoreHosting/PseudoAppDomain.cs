@@ -137,7 +137,7 @@ namespace System.Web.Hosting
 		public string ApplicationBase { get; }
 		public string FriendlyName => Name;
 
-		public PseudoAppDomain(string friendlyName, string applicationBase) : base(friendlyName, isCollectible: true)
+		public PseudoAppDomain(string friendlyName, string applicationBase) : base(friendlyName, isCollectible: Environment.GetEnvironmentVariable("WFC_NONCOLL") == null) // TEMP
 		{
 			if (!IsSupported)
 				throw new PlatformNotSupportedException("webForCore: PseudoAppDomains need a framework-dependent app (the shared framework could not be located).");
@@ -159,12 +159,15 @@ namespace System.Web.Hosting
 		// handlers its code added to process-wide events (AppDomain's AssemblyLoad, AssemblyResolve, UnhandledException,
 		// ProcessExit/DomainUnload, FirstChanceException...; on .NET these are static events of AppContext and
 		// AssemblyLoadContext), and the GC handles System.Web allocated (System.Web.Util.GCUtil). Returns the number released.
+		static bool SkipStep(string name) => ("," + Environment.GetEnvironmentVariable("WFC_SKIP") + ",").Contains("," + name + ","); // TEMP
+
 		public int ReleaseProcessResources() => DisposeDefaultMemoryCache() + ClearSqlConnectionPools() + ReleaseDefaultProxy() + ReleaseTimers() + ReleaseNetworkChangeSubscribers() + ReleaseProcessEventHandlers() + ReleaseSystemWebHandles() + ReleaseFrameworkCaches();
 
 		// <system.net><defaultProxy><module> makes HttpClient.DefaultProxy, which is process-wide, an instance of the
 		// application's type (WebFormsForCore.Net.Configuration.NetConfiguration); .NET's default proxy is restored.
 		public int ReleaseDefaultProxy()
 		{
+			if (SkipStep("proxy")) return 0; // TEMP
 			if (!References(System.Net.Http.HttpClient.DefaultProxy)
 				|| AppContext.GetData("WebFormsForCore.OriginalDefaultProxy") is not System.Net.IWebProxy original) return 0;
 			System.Net.Http.HttpClient.DefaultProxy = original;
@@ -178,7 +181,8 @@ namespace System.Web.Hosting
 		// Only while the domain still lists its assemblies (when it starts unloading).
 		public int DisposeDefaultMemoryCache()
 		{
-			var caching = Assemblies.FirstOrDefault(a => a.GetName().Name == "System.Runtime.Caching");
+			if (SkipStep("memcache")) return 0; // TEMP
+			var caching = Assemblies.FirstOrDefault(a => SimpleName(a) == "System.Runtime.Caching");
 			var field = caching?.GetType("System.Runtime.Caching.MemoryCache")?.GetField("s_defaultCache", BindingFlags.Static | BindingFlags.NonPublic);
 			if (field?.GetValue(null) is not IDisposable cache) return 0;
 			cache.Dispose();
@@ -189,12 +193,22 @@ namespace System.Web.Hosting
 		// keep connections open. On Windows a connection's native SNI handle holds its state object, and so the domain, in a
 		// strong GC handle until the connection is closed (#46). AppDomain.Unload discarded the pools with the domain; here
 		// they are cleared, which closes their idle connections. Only while the domain still lists its assemblies.
+		// webForCore: an assembly's simple name from its full name. GetName() also creates the assembly's manifest module
+		// object, for every assembly of a domain that is unloading (#52).
+		static string SimpleName(Assembly assembly)
+		{
+			var name = assembly.FullName;
+			int comma = name?.IndexOf(',') ?? -1;
+			return comma >= 0 ? name.Substring(0, comma) : name;
+		}
+
 		public int ClearSqlConnectionPools()
 		{
+			if (SkipStep("sql")) return 0; // TEMP
 			int cleared = 0;
 			foreach (var assembly in Assemblies)
 			{
-				var name = assembly.GetName().Name;
+				var name = SimpleName(assembly);
 				if (name != "System.Data.SqlClient" && name != "Microsoft.Data.SqlClient") continue;
 				var clear = assembly.GetType(name + ".SqlConnection")?.GetMethod("ClearAllPools", BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes);
 				if (clear == null) continue;
@@ -228,6 +242,7 @@ namespace System.Web.Hosting
 
 		public int ReleaseFrameworkCaches()
 		{
+			if (SkipStep("caches")) return 0; // TEMP
 			int released = 0;
 			foreach (var (typeName, cacheName, lockName) in FrameworkCaches)
 			{
@@ -322,6 +337,7 @@ namespace System.Web.Hosting
 
 		public int ReleaseProcessEventHandlers()
 		{
+			if (SkipStep("events")) return 0; // TEMP
 			int released = 0;
 			foreach (var (type, instance) in ProcessEventHolders)
 			{
@@ -353,12 +369,14 @@ namespace System.Web.Hosting
 
 		public int ReleaseSystemWebHandles()
 		{
+			if (SkipStep("handles")) return 0; // TEMP
 			var release = SystemWeb?.GetType("System.Web.Util.GCUtil")?.GetMethod("ReleaseDomainHandles", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
 			return release != null ? (int)release.Invoke(null, null) : 0;
 		}
 
 		public int ReleaseTimers()
 		{
+			if (SkipStep("timers")) return 0; // TEMP
 			var instances = TimerQueueType?.GetProperty("Instances", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
 			var sharedLock = TimerQueueType?.GetProperty("SharedLock", AnyInstance);
 			var getTimers = TimerQueueType?.GetMethod("GetTimersForDebugger", AnyInstance);
@@ -402,6 +420,7 @@ namespace System.Web.Hosting
 
 		public int ReleaseNetworkChangeSubscribers()
 		{
+			if (SkipStep("netchange")) return 0; // TEMP
 			// The subscribers' lock: s_gate on Unix, s_globalLock on Windows (#46).
 			var gate = (NetworkChangeType?.GetField("s_gate", BindingFlags.Static | BindingFlags.NonPublic)
 				?? NetworkChangeType?.GetField("s_globalLock", BindingFlags.Static | BindingFlags.NonPublic))?.GetValue(null);
@@ -477,7 +496,18 @@ namespace System.Web.Hosting
 				}
 				for (var t = type; t != null; t = t.BaseType)
 					foreach (var field in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-						if (!field.FieldType.IsPointer && !field.FieldType.IsPrimitive && field.GetValue(value) is object item) pending.Push(item);
+					{
+						var fieldType = field.FieldType;
+						if (fieldType.IsPointer || fieldType.IsFunctionPointer || fieldType.IsUnmanagedFunctionPointer || fieldType.IsPrimitive || fieldType.IsByRefLike) continue;
+						object item;
+						try { item = field.GetValue(value); }
+						catch (Exception e) when (e is FieldAccessException || e is NotSupportedException || e is MemberAccessException)
+						{
+							Console.Error.WriteLine($"TEMP ReachesDomain: {e.GetType().Name} reading {t.FullName}.{field.Name} ({fieldType})"); // TEMP
+							continue; // a field reflection cannot read: its values are not followed
+						}
+						if (item != null) pending.Push(item);
+					}
 			}
 			return false;
 		}

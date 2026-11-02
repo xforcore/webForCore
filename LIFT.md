@@ -2039,3 +2039,45 @@ character unencoded. It's Microsoft's race, not a Windows difference:
   `ValueExtensionsTest`.
 
 `lift_project.py` adds those five to the collection, as for the earlier races (ScopeStorage, ModelBinderConfig).
+
+## Fixes from the smoke test's fifth round (2 Nov 2026)
+
+The fifth round ran every migrated application on the 0.6.0 packages, on Linux and on Windows (#49, #50, #51).
+
+### A change while the next start starts (#49)
+
+When the application restarted and another change came while the next start was still starting, the hosting
+environment shut that start down before the middleware listened for it: `AspNetCoreHost.OnShutdown` was set after
+`ApplicationManager.CreateObject`, so `Stop` found nothing to call. The middleware kept the start as the current
+application, and its runtime answered every request with 503 Server Too Busy until the process restarted. Bonobo Git
+Server and mojoPortal hit it on Windows, where their own writes into `bin_dotnet` restart them; copying a build into
+`bin` does the same.
+- `AspNetCoreHost`: `Stop` records that it ran; `CreateForMiddleware` sets `OnShutdown` and then calls it itself if the
+  host was already stopped or the hosting environment is shutting down.
+- `WebFormsMiddleware`: `GetApplication` starts again when the start it created was retired meanwhile (up to 5 starts
+  in a row; then the request gets the stopped one and the next request tries again), and `OnApplicationShutdown` no
+  longer takes the lock `GetApplication` holds while a start starts, since a start shut down while starting now calls it
+  on the creating thread.
+- No Microsoft code changes. **Test:** `AppDomainTests.ChangesWhileTheNextStartStartsEndInARunningStart` changes
+  `Web.config` every 100 ms for 3 s and then needs a 200 from a new domain.
+
+### DataDirectory (#50)
+
+`HttpRuntime.SetUpDataDirectory` puts `DataDirectory` in the domain's own data (`ApplicationManager.SetLoadContextData`),
+which only webForCore's `SqlConnectionHelper` reads. Data providers that expand `|DataDirectory|` themselves read
+`AppDomain.CurrentDomain.GetData`, which was null: Bonobo Git Server's System.Data.SQLite created its database in
+`bin_dotnet/`. `AspNetCoreHost.CreateForMiddleware` now also sets the AppDomain's, to the site's `App_Data`. The process
+has one AppDomain, so with more than one application in a process the last one started sets it (NAMESPACES.md). No
+Microsoft code changes. **Test:** `RegressionTests.DataDirectoryIsTheSitesAppData`.
+
+### bin and App_Code changes on Linux (#51)
+
+WebFormsForCore's Linux support (867cb6d1) started the monitoring of `bin` and the critical directories (`App_Code`,
+`App_GlobalResources`, `App_Browsers`, `App_WebReferences`, `App_LocalResources`) only on Windows, in
+`HttpRuntime.StartMonitoringDirectoryRenamesAndBinDirectory` and `StartListeningToLocalResourcesDirectory`, so on Linux
+only `web.config` restarted the application. File change notifications work on every platform since the lift
+(`FileChangesMonitor.cs`, above), so the two `OSInfo.IsWindows` guards are removed: **this changes the reference
+source port** (`HttpRuntime.cs`), back to the reference source's own lines. Off Windows the watch of the site's
+subdirectories for renames is one inotify watch per directory (`fs.inotify.max_user_watches`). **Test:**
+`AppDomainTests.BinAndAppCodeChangesRestartTheApplication` (a file written in `bin_dotnet`; `App_Code/DomainState.cs`
+touched).

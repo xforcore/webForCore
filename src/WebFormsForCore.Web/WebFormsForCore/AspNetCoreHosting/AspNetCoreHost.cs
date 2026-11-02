@@ -33,6 +33,8 @@ namespace System.Web.Hosting
         private readonly System.Collections.Concurrent.ConcurrentDictionary<Core.HttpContext, byte> requests =
             new System.Collections.Concurrent.ConcurrentDictionary<Core.HttpContext, byte>();
         private int unregistered;
+        // webForCore: set when the hosting environment stops the host (#49).
+        private int stopped;
 
         private string physicalClientScriptPath;
 
@@ -134,6 +136,11 @@ namespace System.Web.Hosting
             bool useClassicMode, bool useAspNetCoreSession, bool iisModules, Action onShutdown)
         {
             AssemblyLoaderNetCore.Init();
+            // webForCore: HttpRuntime sets "DataDirectory" in the domain's own data (ApplicationManager.SetLoadContextData);
+            // on IIS it is the AppDomain's, where data providers that expand |DataDirectory| themselves read it
+            // (System.Data.SQLite: Bonobo Git Server's database was created in bin_dotnet; SqlClient's AttachDbFilename).
+            // The process has one AppDomain: with more than one application in a process, the last one started sets it (#50).
+            AppDomain.CurrentDomain.SetData("DataDirectory", Path.Combine(physicalPath, HttpRuntime.DataDirectoryName));
             if (iisModules) WebFormsForCore.Hosting.IIS.WebServerModules.Configuration = new WebFormsForCore.Hosting.IIS.WebServerConfiguration(physicalPath);
             if (useAspNetCoreSession) SessionState.SessionStateModule.UseAspNetCoreSessionProvider();
 
@@ -156,7 +163,12 @@ namespace System.Web.Hosting
             if (addDefaultDocuments.Length > 0) host.DefaultDocuments = host.DefaultDocuments.Concat(addDefaultDocuments).ToArray();
             host.HandleAllRequestsWithWebForms = handleAllRequestsWithWebForms;
             host.UseClassicMode = useClassicMode;
-            host.OnShutdown = onShutdown;
+            // webForCore: the hosting environment can stop the application before the middleware listens for it: a change
+            // while this start was starting (#49). Then the middleware hears of it now, and starts the application again,
+            // rather than keeping a start whose runtime answers every request with 503.
+            Interlocked.Exchange(ref host.OnShutdown, onShutdown);
+            if (Volatile.Read(ref host.stopped) != 0 || HostingEnvironment.ShutdownInitiated)
+                Interlocked.Exchange(ref host.OnShutdown, null)?.Invoke();
             host.Configure(virtualPath, physicalPath);
 
             return new object[] {
@@ -193,6 +205,7 @@ namespace System.Web.Hosting
         void IRegisteredObject.Stop(bool immediate)
         {
             // webForCore: tell the middleware first, so that new requests go to a new domain while this one drains.
+            Interlocked.Exchange(ref stopped, 1);
             Interlocked.Exchange(ref OnShutdown, null)?.Invoke();
 
             // webForCore: the hosting environment calls Stop(false), waits up to <hostingEnvironment shutdownTimeout> (30 s)

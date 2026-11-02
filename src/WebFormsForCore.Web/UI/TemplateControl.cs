@@ -514,8 +514,14 @@ namespace System.Web.UI
 				if (!eventExists)
 				{
 					// Create a new Calli delegate proxy
+					EventHandler handler;
+					if (Environment.GetEnvironmentVariable("WFC_NOCALLI") != null) { // TEMP
+						if (info.IsArgless) { var d = (VoidMethod)methodInfo.CreateDelegate(typeof(VoidMethod), this); handler = (s, e) => d(); }
+						else handler = (EventHandler)methodInfo.CreateDelegate(typeof(EventHandler), this);
+					} else { // TEMP
 					IntPtr functionPtr = methodInfo.MethodHandle.GetFunctionPointer();
-					EventHandler handler = (new CalliEventHandlerDelegateProxy(this, functionPtr, info.IsArgless)).Handler;
+					handler = (new CalliEventHandlerDelegateProxy(this, functionPtr, info.IsArgless)).Handler;
+					} // TEMP
 
 					// Adds the delegate to events list.
 					Events.AddHandler(_eventObjects[key], handler);
@@ -531,12 +537,12 @@ namespace System.Web.UI
 				Page page = (Page)this; // this event handler only exists for the Page type
 				if (preRenderCompleteAsyncEvent.RequiresCancellationToken)
 				{
-					var handler = FastDelegateCreator<Func<CancellationToken, Task>>.BindTo(this, preRenderCompleteAsyncEvent.MethodInfo);
+					var handler = (Environment.GetEnvironmentVariable("WFC_NOCALLI") != null ? (Func<CancellationToken, Task>)preRenderCompleteAsyncEvent.MethodInfo.CreateDelegate(typeof(Func<CancellationToken, Task>), this) : FastDelegateCreator<Func<CancellationToken, Task>>.BindTo(this, preRenderCompleteAsyncEvent.MethodInfo)); // TEMP
 					page.RegisterAsyncTask(new PageAsyncTask(handler));
 				}
 				else
 				{
-					var handler = FastDelegateCreator<Func<Task>>.BindTo(this, preRenderCompleteAsyncEvent.MethodInfo);
+					var handler = (Environment.GetEnvironmentVariable("WFC_NOCALLI") != null ? (Func<Task>)preRenderCompleteAsyncEvent.MethodInfo.CreateDelegate(typeof(Func<Task>), this) : FastDelegateCreator<Func<Task>>.BindTo(this, preRenderCompleteAsyncEvent.MethodInfo)); // TEMP
 					page.RegisterAsyncTask(new PageAsyncTask(handler));
 				}
 			}

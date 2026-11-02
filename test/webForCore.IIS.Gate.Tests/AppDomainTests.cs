@@ -68,6 +68,64 @@ namespace IISGate
             Assert.Contains($"(start {start}) unloaded.", _server.Output);
         }
 
+        // Requests /Domain.aspx until it answers from another domain than before, for up to the given time; the last status.
+        private async Task<(HttpStatusCode Status, string Domain)> NextDomain(string before, TimeSpan within)
+        {
+            var until = DateTime.UtcNow + within;
+            HttpStatusCode status;
+            string domain = before;
+            do
+            {
+                await Task.Delay(200);
+                var response = await _server.Client.GetAsync("/Domain.aspx");
+                status = response.StatusCode;
+                var match = Regex.Match(await response.Content.ReadAsStringAsync(), @"domain=([0-9a-f-]+);");
+                if (status == HttpStatusCode.OK && match.Success) domain = match.Groups[1].Value;
+            }
+            while ((status != HttpStatusCode.OK || domain == before) && DateTime.UtcNow < until);
+            return (status, domain);
+        }
+
+        // #51: a change in bin or App_Code restarts the application, as on IIS, on every platform. On Linux only web.config
+        // did: a deployment that replaced the application's DLLs kept running the old code (found running the smoke
+        // test's applications on Linux and Windows: MvcMovie's bin_dotnet, MiniBlog's app_code).
+        [Theory]
+        [InlineData("bin_dotnet", "restart.gate")]
+        [InlineData("App_Code", "DomainState.cs")]
+        public async Task BinAndAppCodeChangesRestartTheApplication(string folder, string file)
+        {
+            var (before, _) = await Domain();
+            var path = Path.Combine(_server.SampleDirectory, folder, file);
+            if (file.EndsWith(".cs")) File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+            else File.WriteAllText(path, DateTime.UtcNow.ToString("O"));
+
+            var (status, after) = await NextDomain(before, TimeSpan.FromSeconds(20));
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.NotEqual(before, after);
+        }
+
+        // #49: changes while the next start is still starting shut that start down too, and the application starts again,
+        // as IIS starts another AppDomain. The host kept the stopped start: every request was 503 Server Too Busy until
+        // the process restarted (Bonobo Git Server and mojoPortal on Windows, whose writes into bin_dotnet restart them;
+        // a deployment copying files does the same).
+        [Fact]
+        public async Task ChangesWhileTheNextStartStartsEndInARunningStart()
+        {
+            var (before, _) = await Domain();
+            var config = Path.Combine(_server.SampleDirectory, "Web.config");
+            for (int i = 0; i < 30; i++)
+            {
+                File.SetLastWriteTimeUtc(config, DateTime.UtcNow);
+                await Task.Delay(100);
+            }
+
+            var (status, after) = await NextDomain(before, TimeSpan.FromSeconds(30));
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.NotEqual(before, after);
+            await Task.Delay(2000);
+            Assert.Equal(HttpStatusCode.OK, (await _server.Client.GetAsync("/Domain.aspx")).StatusCode);
+        }
+
         [Fact]
         public async Task UnloadAppDomainRestartsInProcess()
         {
