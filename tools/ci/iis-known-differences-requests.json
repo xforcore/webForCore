@@ -135,6 +135,11 @@
     "reason": "customErrors' answer for a page that doesn't exist (an error before any handler ran) has no X-AspNet-Version or default Cache-Control: private, as in IIS's integrated pipeline, whose rule webForCore follows; IIS's classic pipeline adds them to every ASP.NET response (#192)."
   },
   {
+    "requests": "^GET /identity/Anonymous\\.aspx$",
+    "field": "body",
+    "reason": "Request.LogonUserIdentity of an anonymous request is null off Windows, where there is no Windows token (#165): .NET Framework's HttpWorkerRequest.GetLogonUserIdentity returns null for a worker request without one; IIS gives the anonymous account's WindowsIdentity. LOGON_USER and AUTH_TYPE are empty on both."
+  },
+  {
     "requests": "^(GET|DELETE|POST) /errors/filtering/(?!data\\.txt$)",
     "field": "body",
     "reason": "Request filtering's rejections (404.5, 404.6, 404.7, 404.8, 404.11, 404.14, 404.15, 404.18, 431.0 and 413.1) and the MIME map's 404.3 are webForCore's short IIS error page; IIS sends its detailed error page. Same status and substatus (#219)."
