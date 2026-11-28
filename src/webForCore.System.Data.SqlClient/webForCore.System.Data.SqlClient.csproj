@@ -28,13 +28,14 @@
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Microsoft's identity: the assembly version of the package's .NET builds, and Microsoft's public key
-         (PublicKeyToken=b03f5f7f11d50a3a, FakeStrongName below). -->
+         (PublicKeyToken=b03f5f7f11d50a3a, public signed). -->
     <AssemblyVersion>4.6.1.6</AssemblyVersion>
     <!-- Above Microsoft's 4.9.1 (4.900.126.11103), so that this build wins wherever file versions decide. -->
     <FileVersion>4.901.0.0</FileVersion>
     <InformationalVersion>4.9.1+webForCore</InformationalVersion>
     <SignAssembly>true</SignAssembly>
-    <AssemblyOriginatorKeyFile>../SigningKey/WebFormsForCore.snk</AssemblyOriginatorKeyFile>
+    <AssemblyOriginatorKeyFile>../SigningKey/MSFT.snk</AssemblyOriginatorKeyFile>
+    <PublicSign>true</PublicSign>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <!-- Upstream's list; CA1416, as upstream's windows and unix builds are -windows and -unix target frameworks; CA2022,
          which the .NET 10 SDK's analyzers added. -->
@@ -580,13 +581,6 @@
   </ItemGroup>
 
   <Import Project="$(MpSrc)GenerateThisAssemblyCs.targets" />
-  <Import Project="../../lib/WebFormsForCore.Build/netstandard2.0/FakeStrongName.targets" />
-
-  <PropertyGroup>
-    <StrongNamePublicKey>002400000480000094000000060200000024000052534131000400000100010007D1FA57C4AED9F0A32E84AA0FAEFD0DE9E8FD6AEC8F87FB03766C834C99921EB23BE79AD9D5DCC1DD9AD236132102900B723CF980957FC4E177108FC607774F29E8320E92EA05ECE4E821C0A5EFE8F1645C4C0C93C1AB99285D622CAA652C1DFAD63D745D6F2DE5F17E5EAF0FC4963D261C8A12436518206DC093344D5AD293</StrongNamePublicKey>
-    <StrongNamePublicKeyToken>b03f5f7f11d50a3a</StrongNamePublicKeyToken>
-  </PropertyGroup>
-
   <!-- SR's properties from Strings.resx, as the Arcade SDK's GenerateResxSource writes them for upstream
        (GenerateResxSourceOmitGetResourceString: SR.cs has GetResourceString). -->
   <UsingTask TaskName="WebForCoreGenerateSR" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">

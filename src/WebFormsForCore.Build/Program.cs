@@ -16,18 +16,6 @@ namespace WebFormsForCore.Build
 
 			switch (args[0])
 			{
-				case "fakestrongname":
-					var task = new FakeStrongNameTask();
-					task.LogToConsole = true;
-					task.Assemblies = args[1].Split(';')
-						.Select(file => new TaskItem(file))
-						.ToArray();
-					task.PublicKey = args[2];
-					task.PublicKeyToken = args[3];
-					task.Key = new TaskItem(args[4]);
-					task.Source = new TaskItem(args[5]);
-					task.TargetFramework = new TaskItem(args[6]);
-					return task.Execute() ? 0 : -1;
 				case "createdesignerfiles":
 					var task2 = new CreateAspDesignerFiles();
 					task2.LogToConsole = true;

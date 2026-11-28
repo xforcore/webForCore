@@ -94,8 +94,8 @@ jobs:
       - name: LINQ to SQL's generated code
         run: dotnet run tools/linq/generate.cs -- --check
 
-      # The other projects import lib/WebFormsForCore.Build/*/FakeStrongName.targets, this project's output, so it is
-      # built before the solution can even be restored.
+      # WebFormsForCore.TestApp loads its designer-file tasks from lib/WebFormsForCore.Build, this project's output, so it
+      # is built before the solution.
       - name: Build the build tasks
         run: dotnet build src/WebFormsForCore.Build/WebFormsForCore.Build.csproj -c Release
 

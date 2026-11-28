@@ -89,7 +89,7 @@ Code taken from the ASP.NET Web Stack is in the external/AspNetWebStack submodul
 branch webforcore), compiled by the src/ and test/ projects listed for it in the summary above. Each file keeps its
 original copyright header; every change is a commit on that branch, with its reason (docs/MODIFICATIONS.md).
 
-The assemblies built from that code are delay signed with Microsoft's public key
+The assemblies built from that code are public signed with Microsoft's public key
 (src/SigningKey/35MSSharedLib1024.snk, from the ASP.NET Web Stack repository), so that their
 identity matches the assemblies Microsoft ships. They are not signed by Microsoft.
 
@@ -97,7 +97,7 @@ This product includes software from Katana (https://github.com/aspnet/AspNetKata
 under the Apache License, Version 2.0 (see LICENSE-APACHE-2.0.txt), with the same notice as above. It is in
 the external/AspNetKatana submodule (https://github.com/xforcore/AspNetKatana, branch webforcore), compiled by
 src/webForCore.Microsoft.Owin* and test/webForCore.Microsoft.Owin*; each file keeps its original copyright header, and
-every change is a commit on that branch. Those assemblies are delay signed with the same Microsoft public key and carry
+every change is a commit on that branch. Those assemblies are public signed with the same Microsoft public key and carry
 Microsoft.Owin's version 4.2.3.0. webForCore's own files in those projects say so in their header.
 
 This product includes tests from Mono (https://github.com/mono/mono, mcs/class/System.Web/Test and
