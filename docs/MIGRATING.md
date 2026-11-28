@@ -659,11 +659,23 @@ with "Unable to serialize the session state", as on IIS:
 | `Microsoft.AspNet.SessionState.CosmosDBSessionStateProviderAsync` | Restores and loads; not tested against Cosmos DB |
 | `Microsoft.Web.RedisOutputCacheProvider` (`<caching><outputCache defaultProvider=...>`) | As it is, with System.Web's output cache module: pages are cached and served to every server until they expire, but see below. **`VaryByParam` (and any other vary) doesn't cache with 4.0.1, on IIS either**: its `Add` casts the Redis result to `byte[]` and fails (Microsoft's bug; 3.x converted it but serializes with `BinaryFormatter`, which .NET doesn't have), so after a page's first rendering no response of it is found again. Pages without a vary (`VaryByParam="none"`) are cached and shared. **Remove the `OutputCache` module swap** that its dependency `Microsoft.AspNet.OutputCache.OutputCacheModuleAsync` adds to `<system.webServer><modules>` (`<remove name="OutputCache" />` and `<add name="OutputCache" type="Microsoft.AspNet.OutputCache.OutputCacheModuleAsync, ...">`): the async module hands the provider entries of its own types, which System.Web's `OutputCache.Serialize` refuses, so the provider logs a warning and caches nothing, on IIS too |
 
-Every server must have the same application path (all at `/`, or all at the same virtual directory):
-`HttpRuntime.AppDomainAppId` is IIS's `/LM/W3SVC/1/ROOT` (and the path of a virtual directory), as on IIS servers
-whose site IDs match, and SQL Server session state keys sessions by it. Up to 0.9.0 it was a hash of the site's folder,
-so servers with the site in different folders didn't share sessions through SQL Server. Use the same `<machineKey>` on
-every server for forms authentication and view state.
+Every server must have the same application path (all at `/`, or all at the same virtual directory) and the same site
+ID: `HttpRuntime.AppDomainAppId` is IIS's `/LM/W3SVC/<site ID>/ROOT` (and the path of a virtual directory), and SQL
+Server session state keys sessions by it, as on IIS, where a farm's servers share sessions when their site IDs match.
+The site ID is the host's `WebForCore:Host:SiteId` setting (#210), 1 by default (IIS's Default Web Site), in
+`appsettings.json`, the environment (`WebForCore__Host__SiteId=2`) or the host's command line; the host gives it to
+its workers. Up to 0.9.0 the application's ID was a hash of the site's folder, so servers with the site in different
+folders didn't share sessions through SQL Server. Use the same `<machineKey>` on every server for forms authentication
+and view state.
+
+- **A web farm:** the same `SiteId` on every server (the default, 1, is fine if none sets it). Keys a `<machineKey>`
+  derives with `IsolateByAppId` are then the same on every server too.
+- **Different applications on one machine** (or sharing one session database): a different `SiteId` for each, as
+  different IIS sites have different IDs. With the same one (up to 0.10.0 every application had 1), they would share
+  SQL Server session state's rows of the same session ID, accept each other's forms tickets and view state if their
+  `<machineKey>` keys are the same `IsolateByAppId` ones, and take each other's compilation lock. If the application
+  ran on IIS, use its site's ID there (IIS Manager's Sites list, or `<site id>` in applicationHost.config), so that
+  what it keyed by its ID (sessions in a shared database) carries over.
 
 The async module's `aspnet:AllowConcurrentRequestsPerSession` setting keeps objects in its own collection, which
 serializes them with .NET's `BinaryFormatter`; it throws `PlatformNotSupportedException` on .NET, so with that setting
@@ -682,8 +694,13 @@ builder.Services.AddDistributedMemoryCache();   // one server; or AddStackExchan
 app.UseWebForms(o => o.HandleAllRequestsWithWebForms().UseAspNetCoreSessionProvider());
 ```
 
-It takes the place of `<sessionState mode>` (whatever it says) and of a custom provider; the rest of `<sessionState>`
-applies, as on IIS:
+It takes the place of the store `<sessionState mode>` names (`InProc`, `StateServer`, `SQLServer`, or a custom
+provider); the rest of `<sessionState>` applies, as on IIS:
+
+- **It doesn't turn session state on.** With `<sessionState mode="Off">` there is none, as on IIS: `Session` is null
+  and no session cookie is sent. A page with `EnableSessionState="false"`, the pages `<pages enableSessionState="false">`
+  covers and an MVC controller with `[SessionState(SessionStateBehavior.Disabled)]` have none either. Up to 0.10.0 the
+  provider turned session state on under `mode="Off"` (#185).
 
 - **Every session value must be serializable**, as with StateServer and SQLServer: each one is serialized at the end
   of the request. A value that isn't (a view model in MVC's `TempData` that isn't `[Serializable]`, MVCForum's
@@ -830,10 +847,12 @@ value="true" />` in `<appSettings>` makes `Request.Url` from the `Host` header i
   the reverse (forms tickets, `MachineKey.Protect`/`Unprotect` and `Encode`/`Decode`, and Katana and ASP.NET Identity
   cookies, which `Microsoft.Owin.Host.SystemWeb` protects with the machine key, not DPAPI), so users stay signed in
   when you move one application or service at a time, or roll back (#191,
-  [IIS-COMPATIBILITY.md](IIS-COMPATIBILITY.md#authentication)). Two settings don't carry over: without
-  `targetFramework` and `compatibilityMode`, .NET Framework uses `Framework20SP1` and webForCore `Framework45`, so set
-  `compatibilityMode` explicitly on both while they share tickets; and `IsolateApps` or `IsolateByAppId` after an
-  explicit key changes it with a hash that differs between the two, so remove the modifier on both (which signs users out once).
+  [IIS-COMPATIBILITY.md](IIS-COMPATIBILITY.md#authentication)). `IsolateApps` and `IsolateByAppId` after an explicit key
+  carry over too (#212), unless the application's virtual path or ID has kana, conjoining Hangul jamo, private use or
+  supplementary characters ([IIS-COMPATIBILITY.md](IIS-COMPATIBILITY.md#net-frameworks-string-hash)): then remove the
+  modifier on both (which signs users out once). One setting doesn't carry over: without `targetFramework` and
+  `compatibilityMode`, .NET Framework uses `Framework20SP1` and webForCore `Framework45`, so set `compatibilityMode`
+  explicitly on both while they share tickets.
 - **`<trust level="Medium" />`** (or any partial trust level) can stay: it is ignored and the application runs in full
   trust (#87). Code that worked around Medium trust keeps working; code that checks the trust level sees full trust.
 - **Connection strings:** `System.Data.SqlClient` is used, as on .NET Framework. Add `TrustServerCertificate=True` or
@@ -878,21 +897,14 @@ value="true" />` in `<appSettings>` makes `Request.Url` from the `Host` header i
 - **`<system.net><defaultProxy>`** is applied at application start to `HttpClient.DefaultProxy`. Without it, .NET
   uses `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. `<connectionManagement>` and the other `<system.net>` sections
   have no effect.
-- **`<system.diagnostics>` isn't applied.** Trace listeners, sources and switches in Web.config (or machine.config)
-  aren't created: `System.Diagnostics.Trace` writes only to its default listener, so a `TextWriterTraceListener` that
-  wrote a log file on IIS writes nothing ([NAMESPACES.md](NAMESPACES.md#summary-of-what-doesnt-work)). Web API's
-  tracing (`config.EnableSystemDiagnosticsTracing()`, "Tracing in ASP.NET Web API 2", package
-  `webForCore.Web.Http.Tracing`) writes its records through `Trace` as on .NET Framework, so add the listeners in code
-  at the start of `Application_Start`:
-
-  ```csharp
-  System.Diagnostics.Trace.AutoFlush = true;
-  System.Diagnostics.Trace.Listeners.Add(new System.Diagnostics.TextWriterTraceListener(
-      System.Web.Hosting.HostingEnvironment.MapPath("~/App_Data/trace.log"), "file"));
-  ```
-
-  Keep the file in `App_Data` or outside the application: a relative path is resolved against `bin_dotnet/`, and a file
-  written there restarts the application at every line (#173).
+- **`<system.diagnostics>`** is applied as on .NET Framework (from 0.10.1, #213): trace listeners, sources, shared
+  listeners, switches and `<trace autoflush indentsize>`, so Web API's tracing (`config.EnableSystemDiagnosticsTracing()`,
+  "Tracing in ASP.NET Web API 2", package `webForCore.Web.Http.Tracing`) and the application's `TraceSource`s write to
+  the listeners Web.config names. A relative `initializeData` file name is relative to Web.config's folder; on Linux
+  write it with `/` (`App_Data/trace.log`), and keep the file in `App_Data` or outside the application, not in
+  `bin_dotnet/`, where a file written restarts the application at every line (#173). `Trace.Refresh()` doesn't apply
+  `<trace>` again, and `EventLogTraceListener` needs Windows
+  ([NAMESPACES.md](NAMESPACES.md#systemconfiguration-srcwebformsforcoreconfiguration)).
 - **Typed DataSets** (`.xsd` in App_Code) and their TableAdapters are generated when the site compiles. The `.xsd`'s
   provider must be registered; a TableAdapter's connection string comes from `<connectionStrings>`, as on IIS.
 
@@ -1105,8 +1117,9 @@ The first request compiles pages, as on IIS. Then compare the responses recorded
 - **Precompilation** (optional): `aspnetcore_compiler -v / -p <site> -b bin_dotnet [-u] <target>`, then copy the build
   into `<target>/bin_dotnet`. Use `-u` for updatable sites.
 - **Scaling out:** use out-of-process session state (SQL Server or Redis through `web.config` as on IIS, or ASP.NET
-  Core's distributed cache; "Session state", section 4), the same application path on every server, and the same
-  `<machineKey>` everywhere.
+  Core's distributed cache; "Session state", section 4), the same application path and `WebForCore:Host:SiteId` on
+  every server (#210), and the same `<machineKey>` everywhere. Different applications on one machine get different
+  site IDs.
   SignalR needs a backplane too ([below](#scaling-out-signalr)).
 - Several processes must not share one site folder: they share the compilation folder.
 
@@ -1151,7 +1164,7 @@ configuration an IIS web farm has work unchanged:
 | `Type 'System.Web.Script.Services...' not found`, ScriptModule errors | System.Web.Extensions or System.Web.Services isn't referenced |
 | 404 for files that exist | Case mismatch in the path, or a request filtering rule (`<hiddenSegments>`, `<fileExtensions>`) |
 | Logins lost after a restart | No explicit `<machineKey>` |
-| Users signed out when requests move between IIS and webForCore | A different `<machineKey>` (keys, `validation`, `decryption`, `compatibilityMode`), no `targetFramework` and no `compatibilityMode`, or `IsolateApps`/`IsolateByAppId` after an explicit key (step 5) |
+| Users signed out when requests move between IIS and webForCore | A different `<machineKey>` (keys, `validation`, `decryption`, `compatibilityMode`), no `targetFramework` and no `compatibilityMode`, or `IsolateApps`/`IsolateByAppId` after an explicit key on a virtual path or application ID with characters webForCore doesn't hash as .NET Framework does (step 5) |
 | `PlatformNotSupportedException` | A Windows-only API: see [NAMESPACES.md](NAMESPACES.md) |
 | `PlatformNotSupportedException: The named version of this synchronization primitive is not supported` | A named `Semaphore` or `EventWaitHandle`: see "Named semaphores and events" (step 6) |
 | `CS0121: The call is ambiguous` | The app's own `DistinctBy`/`MaxBy`/`Chunk`, or a `params` call with no arguments (step 2) |

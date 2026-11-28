@@ -165,7 +165,9 @@ On Fedora/RHEL, set `OPENSSL_ENABLE_SHA1_SIGNATURES=1` for every `dotnet` comman
    (`https://host/app`; ask the user, or look for absolute links and cookies with `/app/`), add `.VirtualPath("/app")`
    ("An application under a path", #190). Behind a proxy that ends TLS, the host applies its `X-Forwarded-*` headers
    (`WebForCore:Host:ForwardedHeaders`, "Behind a reverse proxy", #194); keep a module that sets `REMOTE_ADDR` or
-   `HTTPS` as it is.
+   `HTTPS` as it is. If the app keeps SQL Server session state or uses `<machineKey ... IsolateByAppId>`, ask the user
+   for the IIS site's ID and set `WebForCore:Host:SiteId` to it: the same on every server of a farm, different for
+   each application on one machine (#210).
 7. Search the code for what behaves differently on Linux (`docs/MIGRATING.md` section 6), and fix each hit minimally:
    - `"~/bin` or `\bin` used to load or scan assemblies: they are in `bin_dotnet/`; use `HttpRuntime.BinDirectory` or
      the app's own setting (Umbraco: `umbracoBinDirectory` = `~/bin_dotnet`).
@@ -232,7 +234,7 @@ On Fedora/RHEL, set `OPENSSL_ENABLE_SHA1_SIGNATURES=1` for every `dotnet` comman
    | Lost logins or view state errors after a restart | Add an explicit `<machineKey>` (ask the user for keys, or generate new ones and say so) |
    | "No parameterless constructor defined" for a controller, or a DI container (Unity, Ninject, StructureMap) that was never set up | Before 0.7.0, WebActivatorEx's start methods didn't run (upgrade to 0.7.0 or later). From 0.7.0 they run when they are in a `bin` assembly; a pre-start method in `App_Code` doesn't run, as on IIS: move it to a `bin` assembly, or call it from `Application_Start` (`docs/MIGRATING.md` section 3) |
    | "The SMTP host was not specified" from the app's own mail code | .NET's `SmtpClient` ignores `<mailSettings>`: replace `new SmtpClient()` with `WebFormsForCore.Net.Configuration.NetConfiguration.CreateSmtpClient()` |
-   | A trace log (`TextWriterTraceListener`, Web API's `EnableSystemDiagnosticsTracing`) stays empty | `<system.diagnostics>` isn't applied: add the listeners to `Trace.Listeners` in `Application_Start` (`docs/MIGRATING.md` section 5) |
+   | A trace log (`TextWriterTraceListener`, Web API's `EnableSystemDiagnosticsTracing`) stays empty or isn't where it was | Before 0.10.1, `<system.diagnostics>` wasn't applied (upgrade). From 0.10.1 it is: on Linux, write `initializeData` paths with `/`, relative to Web.config's folder (`docs/MIGRATING.md` section 5); an `EventLogTraceListener` needs Windows |
    | `Conflicting versions of ASP.NET Web Pages detected: specified version is "1.0.0.0"` | An MVC 3/4 `webpages:Version`: set `3.0.0.0` (Phase 2 step 5) |
    | ``LINQ to Entities does not recognize the method '... Contains[Int32](System.ReadOnlySpan`1[...], Int32)'`` | No `<LangVersion>`: set the project's (Phase 2 step 2) |
    | `ArgumentNullException ... (Parameter 'path')` at `DirectoryInfo..ctor` in a plug-in loader | `DynamicDirectory` is null: `HttpRuntime.CodegenDir` (Phase 2 step 7) |
