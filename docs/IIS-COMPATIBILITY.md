@@ -141,13 +141,13 @@ IIS hands ASP.NET a worker request (`HttpWorkerRequest`); on Kestrel this is `As
 
 | IIS feature | Status | Notes |
 | --- | --- | --- |
-| Anonymous | Works | |
+| Anonymous | Works | `LOGON_USER` and `AUTH_TYPE` are empty, as on IIS. `Request.LogonUserIdentity` is `null` off Windows, not the anonymous account's `WindowsIdentity`; on Windows it is the worker process's account, as in Visual Studio's development server (#165, [NAMESPACES.md](NAMESPACES.md#systemweb-srcwebformsforcoreweb)) |
 | Forms, ASP.NET Identity, OWIN cookies, OAuth | Works | All in managed code |
-| Sharing `<machineKey>` output with .NET Framework 4.8 (forms tickets, `MachineKey.Protect` and `Encode`, OWIN and ASP.NET Identity cookies) | Works | With the same `<machineKey>`, each runtime reads the other's output, both ways: validation SHA1, HMACSHA256 and HMACSHA512, decryption AES and 3DES, `compatibilityMode` Framework20SP1, Framework20SP2 and Framework45, and none with `<httpRuntime targetFramework="4.5">` or later. Katana's cookies (`UseCookieAuthentication` on `Microsoft.Owin.Host.SystemWeb`, Identity's application cookie with `SecurityStampValidator` too) are protected with the machine key, not DPAPI, as on IIS. Output that is the same on every call (`MachineKey.Encode` with `Validation`) is the same bytes; the rest has a random IV, on both. Not shared: an application without `targetFramework` and without `compatibilityMode` (Framework20SP1 on .NET Framework, Framework45 here: forms tickets; set `compatibilityMode` on both), and `IsolateApps` or `IsolateByAppId` after an explicit key (the key is changed with a hash of the virtual path or the application ID, which .NET Framework computes from Windows' sort keys, `StringComparer.InvariantCultureIgnoreCase`, so it differs even with IIS's application ID). Fixed in 0.10.0: HMACSHA256 and HMACSHA512 in the Framework20 modes and `MachineKey.Encode` (#191). Tested by `MachineKeyInteropTests` and CI's `machinekey-framework-interop` job ([TESTING.md](TESTING.md)) |
+| Sharing `<machineKey>` output with .NET Framework 4.8 (forms tickets, `MachineKey.Protect` and `Encode`, OWIN and ASP.NET Identity cookies) | Works | With the same `<machineKey>`, each runtime reads the other's output, both ways: validation SHA1, HMACSHA256 and HMACSHA512, decryption AES and 3DES, `compatibilityMode` Framework20SP1, Framework20SP2 and Framework45, and none with `<httpRuntime targetFramework="4.5">` or later, and `IsolateApps` and `IsolateByAppId` after an explicit key (the key is changed with .NET Framework's `StringComparer.InvariantCultureIgnoreCase` hash of the virtual path or the application ID, which webForCore reproduces for paths and IDs without kana, conjoining jamo, private use or supplementary characters, [below](#net-frameworks-string-hash); webForCore's application ID is IIS's for site 1, `/LM/W3SVC/1/ROOT`, #210). Katana's cookies (`UseCookieAuthentication` on `Microsoft.Owin.Host.SystemWeb`, Identity's application cookie with `SecurityStampValidator` too) are protected with the machine key, not DPAPI, as on IIS. Output that is the same on every call (`MachineKey.Encode` with `Validation`) is the same bytes; the rest has a random IV, on both. Not shared: an application without `targetFramework` and without `compatibilityMode` (Framework20SP1 on .NET Framework, Framework45 here: forms tickets; set `compatibilityMode` on both). Fixed in 0.10.0: HMACSHA256 and HMACSHA512 in the Framework20 modes and `MachineKey.Encode` (#191); in 0.10.1: `IsolateApps` and `IsolateByAppId` (#212). Tested by `MachineKeyInteropTests` and CI's `machinekey-framework-interop` job ([TESTING.md](TESTING.md)) |
 | URL authorization (`<system.web>` and `<system.webServer>`) | Works | |
 | Windows (Negotiate, Kerberos, NTLM) | Not built | Kestrel's Negotiate handler exists but isn't connected to System.Web's `User` |
 | Basic, Digest | Not built | There are no Windows accounts to check against |
-| Impersonation | Not possible | There's no Windows identity to impersonate |
+| Impersonation | Not possible | There's no Windows identity to impersonate. Off Windows `<identity impersonate="true"/>` is accepted and impersonates nothing: requests run as the worker process's user (#165). On Windows a request under it fails (500) |
 | WS-Federation through Windows Identity Foundation (`WSFederationAuthenticationModule`, `SessionAuthenticationModule`, `<system.identityModel>`) | Not available | .NET has no `System.IdentityModel` (WIF), #119. Katana's `Microsoft.Owin.Security.WsFederation` signs in with WS-Federation on OWIN ([NAMESPACES.md](NAMESPACES.md#summary-of-what-doesnt-work)) |
 
 ## Deployment tools
@@ -217,14 +217,14 @@ Where .NET Framework, IIS and .NET disagree, these choices decide what webForCor
 | **`HttpUtility` is Microsoft's** (in System.Web), not .NET's `System.Web.HttpUtility.dll` | It goes through `HttpEncoder.Current`, so `<httpRuntime encoderType>` applies and the encoding is .NET Framework's. The framework's copy is left out of the compiler's references (CS0433 otherwise) |
 | **`System.Data.SqlClient`**, not Microsoft.Data.SqlClient, behind `SqlDataSource` and the SQL providers (membership, roles, profile, session, cache dependency) | The objects apps get and cast are the types they had on .NET Framework |
 | **Files without a BOM are read in the ANSI code page** when `<globalization fileEncoding>` isn't set: Windows' system code page on Windows, and on Linux the one Windows has for the locale (`LANG`; windows-1252 for English and `LANG=C`), not .NET's UTF-8 `Encoding.Default` (#90, [MIGRATING.md](MIGRATING.md#6-code-changes)) | .NET Framework read them with `Encoding.Default`, the ANSI code page, so that is how files on an IIS server were saved. An application whose files are UTF-8 without a BOM sets `fileEncoding="utf-8"`, as it had to on IIS |
-| **Session state is in process by default, in .NET Framework's `InProcSessionStateStore`**, as `<sessionState mode="InProc">` on IIS: values are the objects themselves, not serialized (#180). **Out of process, web.config's `mode="SQLServer"` and Microsoft's Redis and SQL providers run as on IIS** ([MIGRATING.md](MIGRATING.md#session-state)); **through `UseAspNetCoreSessionProvider()` it is out-of-process state in ASP.NET Core's distributed cache**, keyed by System.Web's session ID, not ASP.NET Core's session, and every value must be serializable, as with StateServer and SQLServer ([MIGRATING.md](MIGRATING.md#session-state)) | One session cookie, `<sessionState cookieName>` (`ASP.NET_SessionId`), and `<sessionState timeout>`, as on IIS; ASP.NET Core's session would add its own `.AspNetCore.Session` cookie and timeout (#79). The provider replaces StateServer (the ASP.NET State Service) and SQLServer, or shares sessions between servers; an application that was InProc on IIS doesn't need it |
+| **Session state is in process by default, in .NET Framework's `InProcSessionStateStore`**, as `<sessionState mode="InProc">` on IIS: values are the objects themselves, not serialized (#180). **Out of process, web.config's `mode="SQLServer"` and Microsoft's Redis and SQL providers run as on IIS** ([MIGRATING.md](MIGRATING.md#session-state)); **through `UseAspNetCoreSessionProvider()` it is out-of-process state in ASP.NET Core's distributed cache**, keyed by System.Web's session ID, not ASP.NET Core's session, and every value must be serializable, as with StateServer and SQLServer ([MIGRATING.md](MIGRATING.md#session-state)) | One session cookie, `<sessionState cookieName>` (`ASP.NET_SessionId`), and `<sessionState timeout>`, as on IIS; ASP.NET Core's session would add its own `.AspNetCore.Session` cookie and timeout (#79). The provider replaces StateServer (the ASP.NET State Service) and SQLServer, or shares sessions between servers; an application that was InProc on IIS doesn't need it. It replaces only the store: `<sessionState mode="Off">`, `EnableSessionState="false"`, `<pages enableSessionState="false">` and `[SessionState(SessionStateBehavior.Disabled)]` turn session state off as on IIS (#185) |
 | **Newlines are the platform's** in product output (`\n` on Linux): Razor's generated code, indented JSON and XML, exception messages. Only tests change | Rewriting product output would diverge from Microsoft's code. Tests compare newline-agnostically, or give Windows input where they hard-code positions |
 | **BinaryFormatter output is .NET Framework's**: webForCore's .NET Framework 4.0 assemblies are written as `Version=4.0.0.0`, and .NET Framework types .NET no longer serializes have surrogates ([NAMESPACES.md](NAMESPACES.md#other-assemblies)) | Session state, view state and the output cache keep the format out-of-process stores and other servers expect |
 | **Assemblies have the identity of the Microsoft assembly they replace** (name, version, culture, public key token), except that **System.Web is 11.0.0.0**, and System.Configuration.ConfigurationManager (.NET Framework's System.Configuration under .NET's name) 14.5.0.0 (#141) | Libraries built against Microsoft's assemblies only compile and bind against the same identity (BundleTransformer against System.Web.Optimization 1.1.0.0, CS0012). System.Web must outrank the shared framework's 4.0.0.0 facade of the same name, which the host would load otherwise, and System.Configuration.ConfigurationManager the package of that name that other packages bring; a higher version still binds a reference to Microsoft's. CI checks every packaged assembly (`tools/ci/check_assembly_identities.cs`) |
 
 ### Compared with IIS 10
 
-CI's `iis-compare` job ([TESTING.md](TESTING.md#compared-with-iis-10), #78) sends the Web API gate's 67 requests
+CI's `iis-compare` job ([TESTING.md](TESTING.md#compared-with-iis-10), #78) sends the Web API gate's 73 requests
 (`test/webForCore.WebApi.Sample`, through `GlobalConfiguration` and through OWIN under `/owin`) to the same sample built
 for .NET Framework 4.8 with Microsoft's Web API 5.3.0 and Katana 4.2.3 packages, on IIS 10 (Windows Server 2025), and
 compares the responses. In IIS's **integrated** pipeline every status, `Content-Type`, `Location`, `Allow`, body
@@ -235,9 +235,9 @@ occurring):
 
 | Difference | Requests | Why |
 | --- | --- | --- |
-| `Server` is `Kestrel`, not `Microsoft-IIS/10.0` | all 67 | webForCore's host is Kestrel |
+| `Server` is `Kestrel`, not `Microsoft-IIS/10.0` | all 73 | webForCore's host is Kestrel |
 | An unmatched extensionless URL (no route matches) gets ASP.NET's 404 page, with `X-AspNet-Version`; IIS serves its native 404 page ("HTTP Error 404.0 - Not Found", `StaticFile` handler), without it. The status is 404 on both | 2 | In IIS's integrated pipeline a URL that no managed handler claims falls through to IIS's static file handler; webForCore gives every request to ASP.NET |
-| `/api/trace/listeners`, the names in `System.Diagnostics.Trace.Listeners`: IIS has the listener the sample's Web.config adds in `<system.diagnostics>` (`["Default","webconfig","code"]`); webForCore hasn't (`["Default","code"]`) | 1 | webForCore doesn't apply `<system.diagnostics>` ([NAMESPACES.md](NAMESPACES.md#summary-of-what-doesnt-work)): .NET reads it only through `TraceConfiguration.Register()` in .NET's System.Configuration.ConfigurationManager, which webForCore replaces with .NET Framework's System.Configuration. Listeners added in code receive Web API's trace records on both |
+| `/api/trace/refresh/listeners`, `System.Diagnostics.Trace` after `Trace.Refresh()`: IIS has `<system.diagnostics>`'s listeners again, new instances, and its `autoflush` and `indentsize` (`["Default","webconfig","filtered"]`, `true`, `2`); webForCore has .NET's default listener alone and .NET's defaults (`["Default"]`, `false`, `4`) | 1 | .NET's `Trace.Refresh()` resets Trace's listeners and settings after `Trace.Refreshing`, the last event where configuration can act (#213, [NAMESPACES.md](NAMESPACES.md#systemconfiguration-srcwebformsforcoreconfiguration)). The rest of `<system.diagnostics>` (Trace's listeners and settings at start, sources, shared listeners, switches, a listener type that isn't there, and `Trace.Refresh()` for sources and switches) matches |
 
 ASP.NET adds `X-AspNet-Version` and the default `Cache-Control: private` around a managed handler, when the response is
 flushed and when it reports an error. The responses Katana's `OwinHttpModule` ends under `/owin`, before a handler
@@ -323,6 +323,7 @@ these, which `tools/ci/iis-known-differences-requests.json` lists:
 | An `ExecuteURL` static page (httpErrors) has ASP.NET's static file headers | As for any static file |
 | `existingResponse="Auto"` replaces an error response the application sent without `TrySkipIisCustomErrors` | As IIS's integrated pipeline does; IIS's classic pipeline leaves every ASP.NET response with a body |
 | customErrors' answer for a page that doesn't exist has no `X-AspNet-Version` or default `Cache-Control: private` | As IIS's integrated pipeline, whose rule webForCore follows ([decisions](#compatibility-decisions)) |
+| `Request.LogonUserIdentity` of an anonymous request is `null`; IIS gives the anonymous account's `WindowsIdentity`. `LOGON_USER` and `AUTH_TYPE` are empty on both (`identity/Anonymous.aspx`) | There is no Windows token off Windows (#165, [NAMESPACES.md](NAMESPACES.md#systemweb-srcwebformsforcoreweb)) |
 
 The integrated pipeline is recorded too: it also sets `HTTP_URL`, `UNENCODED_URL` and `CACHE_URL` (`ServerVariables.aspx`).
 
@@ -364,13 +365,43 @@ insert, `AutoGenerateWhereClause` with a `Select` projection, a `Selecting` hand
 `MetaModel.RegisterContext` with the `DataContext`. Each page's form is compared, apart from the values of `__VIEWSTATE`
 and `__EVENTVALIDATION` (each server's machine key protects them) and `WebResource.axd`'s parameters, with line breaks
 read as `\n` (System.Web's `WriteLine(string)` calls write the platform's newline, [above](#compatibility-decisions)). Every page,
-grid row, pager, edit box, event log line and the conflict's message are the same as IIS's; the one difference, which
-`tools/ci/iis-known-differences-linq.json` lists, is `__VIEWSTATEGENERATOR`'s value (`D1602CB0` on IIS, `73C738F5` on
-webForCore for `linq/Products.aspx`): `Page.GetClientStateIdentifier` hashes the page's directory and class name with
-`StringUtil.GetNonRandomizedHashCode`, which on .NET Framework is `StringComparer.InvariantCultureIgnoreCase.GetHashCode`
-(Windows' NLS sort keys) and on webForCore System.Web's own stable hash. System.Web reads the value back only when a
-postback's view state fails its MAC check, to tell an error in the page's own view state (reported) from view state
-meant for another page (ignored): a page posted back to the server that rendered it isn't affected.
+grid row, pager, edit box, event log line and the conflict's message are the same as IIS's, and so is
+`__VIEWSTATEGENERATOR` (`D1602CB0` for `linq/Products.aspx`; before 0.10.1 webForCore's was `73C738F5`, #212):
+`Page.GetClientStateIdentifier` hashes the page's directory and class name with .NET Framework's
+`StringComparer.InvariantCultureIgnoreCase` hash ([below](#net-frameworks-string-hash)).
+
+### .NET Framework's string hash
+
+On .NET Framework, `StringComparer.InvariantCultureIgnoreCase.GetHashCode` is not randomized: it hashes the string's
+sort key, which Windows' NLS makes from the invariant locale's weights. System.Web uses it where the value leaves the
+process: `__VIEWSTATEGENERATOR` and the Framework20 view state MAC key (`Page.GetClientStateIdentifier`, and
+`MobilePage`'s), and the `<machineKey>` `IsolateApps` (virtual path) and `IsolateByAppId` (application ID) modifiers.
+.NET's hash is randomized, and Linux has no NLS sort keys, so webForCore builds the sort key from a table of the weights
+of each UTF-16 code unit, read from .NET Framework 4.8 (`src/WebFormsForCore.Web/FrameworkData/InvariantIgnoreCaseWeights.txt`,
+`tools/stringhash/FrameworkSortKeys`), and hashes it as .NET Framework does (#212).
+
+The table has the 56,274 code units whose weights it can explain and that .NET Framework weighs the same on Windows
+Server 2022 and Windows Server 2025 (invariant sort versions 6.4.3 and 6.5.2): all of ASCII and Latin, Greek, Cyrillic,
+Hebrew, Arabic, Indic and Thai, punctuation and symbols, the CJK ideographs of Unicode 6 and Hangul syllables, and
+combining marks. A string made of them gets .NET Framework's hash: CI checks the table on both Windows versions, the
+hashes of 7,152 strings (every ASCII path, class name and Latin string among them) and 300,000 random strings of the
+table's characters against .NET Framework (TESTING.md). A string with any other code unit keeps System.Web's own
+stable hash, which differs from .NET Framework's:
+
+- Japanese kana (U+3041–30FE, U+31F0–31FF, U+32D0–32FE, halfwidth U+FF66–FF9D), iteration and length marks (U+3005,
+  U+3031–3035, U+303B, U+309D–309E, U+A015): East Asian extra weights, and weights that depend on the character before.
+- Conjoining Hangul jamo (U+1100–11FF, U+A960–A97F, U+D7B0–D7FF), which Windows sorts as the syllables they form.
+- Characters outside the Basic Multilingual Plane (surrogates, U+D800–DFFF) and private use characters (U+E000–F8FF).
+- CJK ideographs and strokes added after Unicode 6 (U+2FFC–2FFF, U+31EF, U+4DB6–4DBF, U+9FCC–9FFF, U+FA2E–FA2F),
+  which Windows Server 2022 ignores and 2025 sorts: .NET Framework's hash itself depends on the Windows version.
+- 66 others whose weights depend on context: U+0385, U+1FEE, Tibetan U+0F73, 0F75, 0F77, 0F79, 0F81, and Hebrew and
+  Arabic presentation forms (U+FB1D–FB4E, U+FC5B–FC63, U+FC90, U+FCD9, U+FCF2–FCF4, U+FD3C–FD3D, U+FE70–FE7F).
+
+Paths and class names are usually ASCII; a page in a folder named in kana renders another `__VIEWSTATEGENERATOR` than
+IIS's. System.Web reads the value back only when a postback's view state fails its MAC check, to tell an error in the
+page's own view state (reported) from view state meant for another page (ignored), and puts it in the Framework20 view
+state MAC key; a page posted back to the server that rendered it isn't affected. `aspnet:UseRandomizedStringHashAlgorithm`
+isn't read (on .NET Framework it makes `__VIEWSTATEGENERATOR` System.Web's own hash).
 
 How each part came to be is in git: the fork commits in `external/` and this repository's history
 ([MODIFICATIONS.md](MODIFICATIONS.md)).
