@@ -129,6 +129,11 @@ commit that made it, and its issue, say why.
   `AspNetCoreWorkerRequest.ParseHeaders` stores the request's unknown headers whatever the path: the cookieless
   session check it took from IIS's filter returned before storing them when a path had a `(` and no `/(...)/`
   (#170, OData's `/People(1)` lost `Prefer`).
+  `AspNetCoreWorkerRequest.SendResponseFromFile` (`Response.TransmitFile` and `WriteFile`) reads a file's range until
+  it is sent or `Read` returns 0 (`FileRange.Copy`), as .NET Framework's `HttpFileResponseElement` reads one: it took
+  one `Read` to fill its buffer, and its loop over 64 KB chunks spun if the file ended early. A range the file no longer
+  has when it is sent is the `HttpException` of .NET Framework's worker requests ("Invalid range"); it was sent as
+  nothing (#187).
   `AspNetCoreHost.GetProcessToken`, `GetProcessUser` and `GetProcessSid` (the worker request's `GetUserToken`) give no
   token, an empty name and no SID off Windows, where `WindowsIdentity.GetCurrent` threw
   `PlatformNotSupportedException` for `Request.LogonUserIdentity` and under `<identity impersonate="true"/>` (#165);
@@ -143,6 +148,10 @@ commit that made it, and its issue, say why.
   Server variables an application sets (`Request.ServerVariables["REMOTE_ADDR"] = ...`) are kept by the worker request,
   as IIS keeps them in its own block, and it answers `UserHostAddress`, `IsSecureConnection`, `LOCAL_ADDR`,
   `SERVER_NAME` and `SERVER_PORT` with them, as `IIS7WorkerRequest` does (`HttpServerVarsCollection` hands them to it, #194).
+- **Session state through ASP.NET Core's distributed cache:** `SessionStateModule.ProviderOverride`, which
+  `UseAspNetCoreSessionProvider()` sets, takes the place of the store `<sessionState mode>` names
+  (`AspNetCoreSessionProvider`). `InitModuleFromConfig` still returns at once for `mode="Off"`, as in the reference
+  source: the provider replaces the store and never turns session state on (#185).
 - **.NET's base class library, where an application sees the difference:** `HttpException` and its subclasses built
   with a null message have .NET Framework's `Exception` default ("Exception of type '...' was thrown."), not .NET's
   `ExternalException` one ("External component has thrown an exception."): Page.HandleError's `HttpUnhandledException`
@@ -211,7 +220,9 @@ commit that made it, and its issue, say why.
   changes: types and assemblies are found as the rest of the reader finds them, mscorlib's assembly and module are
   .NET's core library's, .NET has no `System.Empty` (unity type 1 throws `SerializationException`), and a
   generic method whose type arguments aren't complete yet waits for them instead of throwing. The core library's
-  types that have no `TypeForwardedFrom` are written as mscorlib's.
+  types that have no `TypeForwardedFrom` are written as mscorlib's. `CompareInfo` (a `CaseInsensitiveComparer`'s
+  member) is written in .NET Framework 4.8's layout (`m_name`, `win32LCID`, `culture`, `m_SortVersion`) and read by
+  .NET itself; for this, `BinaryFormatter.Core.cs` tells the selector it wraps whether it is writing (#57).
 - **System.Configuration's `AssemblyRef.SystemConfiguration`** (webForCore's `AssemblyRef.cs`) names
   System.Configuration.ConfigurationManager 14.5.0.0, this assembly, instead of .NET's System.Configuration 4.0.0.0
   facade, which forwards only public types: the Reference Source creates `ConfigurationManagerInternal`,
