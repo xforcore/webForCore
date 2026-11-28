@@ -56,7 +56,7 @@
     </ItemGroup>
 
     <!-- webForCore: the designer-file and assembly-strip tasks are this repository's (src/WebFormsForCore.Build, built
-         into lib/ before the solution, as FakeStrongName.targets is), never upstream's WebFormsForCore.Build package
+         into lib/ before the solution), never upstream's WebFormsForCore.Build package
          from nuget.org. That package's CreateAspDesignerFiles starts "dotnet.exe", which doesn't exist on Linux, so
          the build failed as soon as an .aspx, .ascx or .master was newer than its designer file (#80); a fresh
          checkout, as in CI, has none, so CI didn't see it. -->

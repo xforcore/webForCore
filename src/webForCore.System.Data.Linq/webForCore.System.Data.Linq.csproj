@@ -23,14 +23,15 @@
     <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <!-- Microsoft's identity: version 4.0.0.0 and the ECMA key (PublicKeyToken=b77a5c561934e089, FakeStrongName below),
+    <!-- Microsoft's identity: version 4.0.0.0 and the ECMA key (PublicKeyToken=b77a5c561934e089, public signed),
          as .NET Framework's System.Data.Linq.dll has. -->
     <AssemblyVersion>4.0.0.0</AssemblyVersion>
     <!-- Above .NET Framework 4.8's (4.8.9221.0), so that this build wins wherever file versions decide. -->
     <FileVersion>4.801.0.0</FileVersion>
     <InformationalVersion>4.8+webForCore</InformationalVersion>
     <SignAssembly>true</SignAssembly>
-    <AssemblyOriginatorKeyFile>../SigningKey/WebFormsForCore.snk</AssemblyOriginatorKeyFile>
+    <AssemblyOriginatorKeyFile>../SigningKey/ECMA.snk</AssemblyOriginatorKeyFile>
+    <PublicSign>true</PublicSign>
     <!-- ILGEN, as Microsoft's build defines it: ObjectMaterializer<T> is public. SYSTEM_DATA_LINQ puts SecurityUtils in
          System.Data.Linq. -->
     <DefineConstants>$(DefineConstants);ILGEN;SYSTEM_DATA_LINQ</DefineConstants>
@@ -109,11 +110,4 @@ internal static class ThisAssembly
     </ItemGroup>
   </Target>
 
-  <Import Project="../../lib/WebFormsForCore.Build/netstandard2.0/FakeStrongName.targets" />
-
-  <PropertyGroup>
-    <!-- The ECMA key, which .NET Framework's System.Data.Linq is signed with. -->
-    <StrongNamePublicKey>00000000000000000400000000000000</StrongNamePublicKey>
-    <StrongNamePublicKeyToken>b77a5c561934e089</StrongNamePublicKeyToken>
-  </PropertyGroup>
 </Project>

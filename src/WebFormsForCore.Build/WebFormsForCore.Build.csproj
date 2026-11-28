@@ -14,7 +14,7 @@
         <DefineConstants>$(DefineConstants);WebFormsForCore</DefineConstants>
 
         <PackageId>webForCore.Build</PackageId>
-        <!-- webForCore: build-time tools for this repository (FakeStrongName, designer files); not released. -->
+        <!-- webForCore: build-time tools for this repository (designer files, assembly stripping); not released. -->
         <IsPackable>false</IsPackable>
         <Title>WebFormsForCore.Build</Title>
         <Product>WebFormsForCore.Build</Product>
@@ -51,7 +51,6 @@
 
     <ItemGroup>
         <None Remove="WebFormsForCore.Build.NetCore.runtimeconfig.json" />
-        <None Remove="FakeStrongName.targets" />
         <None Remove="netstandard.dll" />
         <None Remove="System.Runtime.dll" />
     </ItemGroup>
@@ -60,13 +59,6 @@
         <Content Include="WebFormsForCore.Build.runtimeconfig.json">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </Content>
-    </ItemGroup>
-
-    <ItemGroup>
-        <None Include="FakeStrongName.targets">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <Pack>False</Pack>
-        </None>
     </ItemGroup>
 
     <ItemGroup>
