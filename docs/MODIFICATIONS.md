@@ -134,6 +134,15 @@ commit that made it, and its issue, say why.
   `AspNetCoreWorkerRequest.ParseHeaders` stores the request's unknown headers whatever the path: the cookieless
   session check it took from IIS's filter returned before storing them when a path had a `(` and no `/(...)/`
   (#170, OData's `/People(1)` lost `Prefer`).
+  `AspNetCoreWorkerRequest.SendResponseFromFile` (`Response.TransmitFile` and `WriteFile`) reads a file's range until
+  it is sent or `Read` returns 0 (`FileRange.Copy`), as .NET Framework's `HttpFileResponseElement` reads one: it took
+  one `Read` to fill its buffer, and its loop over 64 KB chunks spun if the file ended early. A range the file no longer
+  has when it is sent is the `HttpException` of .NET Framework's worker requests ("Invalid range"); it was sent as
+  nothing (#187).
+  `AspNetCoreHost.GetProcessToken`, `GetProcessUser` and `GetProcessSid` (the worker request's `GetUserToken`) give no
+  token, an empty name and no SID off Windows, where `WindowsIdentity.GetCurrent` threw
+  `PlatformNotSupportedException` for `Request.LogonUserIdentity` and under `<identity impersonate="true"/>` (#165);
+  [NAMESPACES.md](NAMESPACES.md#systemweb-srcwebformsforcoreweb) says what an application gets.
 - **Integrated-mode semantics** on the classic pipeline: writable `Response.Headers`, the Content-Type rule, the
   server name from the Host header, `X-AspNet-Version` and the default `Cache-Control: private` only once a managed
   handler ran, the response was flushed or an error was reported; a cache header (`Expires`, `Cache-Control`, ...) set
@@ -144,6 +153,10 @@ commit that made it, and its issue, say why.
   Server variables an application sets (`Request.ServerVariables["REMOTE_ADDR"] = ...`) are kept by the worker request,
   as IIS keeps them in its own block, and it answers `UserHostAddress`, `IsSecureConnection`, `LOCAL_ADDR`,
   `SERVER_NAME` and `SERVER_PORT` with them, as `IIS7WorkerRequest` does (`HttpServerVarsCollection` hands them to it, #194).
+- **Session state through ASP.NET Core's distributed cache:** `SessionStateModule.ProviderOverride`, which
+  `UseAspNetCoreSessionProvider()` sets, takes the place of the store `<sessionState mode>` names
+  (`AspNetCoreSessionProvider`). `InitModuleFromConfig` still returns at once for `mode="Off"`, as in the reference
+  source: the provider replaces the store and never turns session state on (#185).
 - **.NET's base class library, where an application sees the difference:** `HttpException` and its subclasses built
   with a null message have .NET Framework's `Exception` default ("Exception of type '...' was thrown."), not .NET's
   `ExternalException` one ("External component has thrown an exception."): Page.HandleError's `HttpUnhandledException`
@@ -212,7 +225,9 @@ commit that made it, and its issue, say why.
   changes: types and assemblies are found as the rest of the reader finds them, mscorlib's assembly and module are
   .NET's core library's, .NET has no `System.Empty` (unity type 1 throws `SerializationException`), and a
   generic method whose type arguments aren't complete yet waits for them instead of throwing. The core library's
-  types that have no `TypeForwardedFrom` are written as mscorlib's.
+  types that have no `TypeForwardedFrom` are written as mscorlib's. `CompareInfo` (a `CaseInsensitiveComparer`'s
+  member) is written in .NET Framework 4.8's layout (`m_name`, `win32LCID`, `culture`, `m_SortVersion`) and read by
+  .NET itself; for this, `BinaryFormatter.Core.cs` tells the selector it wraps whether it is writing (#57).
 - **System.Configuration's `AssemblyRef.SystemConfiguration`** (webForCore's `AssemblyRef.cs`) names
   System.Configuration.ConfigurationManager 14.5.0.0, this assembly, instead of .NET's System.Configuration 4.0.0.0
   facade, which forwards only public types: the Reference Source creates `ConfigurationManagerInternal`,
@@ -312,3 +327,13 @@ commit that made it, and its issue, say why.
 - **CodeDom provider** (`WebFormsForCore/CodeDom`, from Microsoft's RoslynCodeDomProvider): `CompilerOptions` may be
   null (the `/nowarn:` check webForCore added didn't allow it), and an assembly compiled in memory without a PDB is
   loaded without a symbol stream, as `Assembly.Load(byte[], null)` was on .NET Framework (#135).
+- **.NET Framework's `StringComparer.InvariantCultureIgnoreCase` hash** (`Util/StringUtil.cs`
+  `GetNonRandomizedHashCode(s, ignoreCase: true)` and `GetNonRandomizedStringComparerHashCode`,
+  `src/WebFormsForCore.Web.Mobile/UI/MobileControls/MobilePage.cs` `GetMacKeyModifier`): on .NET Framework these are
+  the hash of the invariant locale's NLS sort key (non-randomized), which `__VIEWSTATEGENERATOR`, the legacy view state
+  MAC key and the `<machineKey>` `IsolateApps` and `IsolateByAppId` modifiers are made of. webForCore's own
+  `WebFormsForCore/InvariantIgnoreCaseHash.cs` builds the sort key from a table of Windows' weights
+  (`FrameworkData/InvariantIgnoreCaseWeights.txt`, read from .NET Framework 4.8 by `tools/stringhash/FrameworkSortKeys`)
+  and hashes it as .NET Framework does; a string with a character the table doesn't have keeps System.Web's stable
+  hash (#212). `MobilePage` used .NET's randomized `StringComparer.InvariantCultureIgnoreCase` hash, which changed the
+  MAC key in every process.
