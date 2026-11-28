@@ -27,8 +27,6 @@ namespace System.Web.Hosting
 {
 	public class AspNetCoreWorkerRequest : SimpleWorkerRequest, IAspNetCoreWorkerRequest
 	{
-		private const int MaxChunkLength = 64 * 1024;
-
 		private const int MaxHeaderBytes = 32 * 1024;
 
 
@@ -117,6 +115,10 @@ namespace System.Web.Hosting
 			Context = context;
 		}
 
+		// webForCore: WebFormsMiddleware counts the request as one of HttpRuntime's active requests from before its check that
+		// the application is still running until the runtime has completed the response (#214).
+		internal const string ReleaseRuntimeCountKey = "webForCore.ReleaseRuntimeCount";
+
 		// webForCore: IIS's fTrySkipCustomErrors, for the httpErrors module (IIS/IISModules.cs) in the hosting layer.
 		public const string TrySkipIisCustomErrorsKey = "webForCore.TrySkipIisCustomErrors";
 		internal override bool TrySkipIisCustomErrors
@@ -125,13 +127,18 @@ namespace System.Web.Hosting
 			set { Context.Items[TrySkipIisCustomErrorsKey] = value; }
 		}
 
+		// webForCore: the client's connection closes after the response (ASP.NET's error page for a body over maxRequestLength,
+		// HttpResponse.CloseConnectionAfterError), as on IIS, with the connection to webforcore-host kept open (#219).
+		internal void CloseClientConnectionAfterResponse() => WebFormsForCore.Hosting.WorkerProcess.CloseClientConnection(Context);
+
 		// webForCore: the connection closes after the response, with "Connection: close" when the response hasn't started,
 		// so that the other side knows. Under webforcore-host, once the response has started (ASP.NET's error for a body over
 		// maxRequestLength flushes its error page, then closes, without reading the body), the connection stays open and
 		// Kestrel drains the unread body, as for any request. Closed after a response that didn't say so, it was a connection
 		// the host's pool sent its next request on, and that request's client was reset now and then
-		// (ErrorsAndLimitsTests.LimitStatusIsIISs on Windows). The connection is the host's, not the client's, which the host
-		// kept open either way. Run on its own, the application closes the client's connection as before.
+		// (ErrorsAndLimitsTests.LimitStatusIsIISs on Windows). The connection is the host's, not the client's; the host
+		// closes the client's after that error page (CloseClientConnectionAfterResponse, #219). Run on its own, the application
+		// closes the client's connection as before.
 		public override void CloseConnection()
 		{
 			if (Context.Response.HasStarted)
@@ -439,9 +446,10 @@ namespace System.Web.Hosting
 				case "REMOTE_PORT": return GetRemotePort().ToString(CultureInfo.InvariantCulture);
 				case "GATEWAY_INTERFACE": return "CGI/1.1";
 				case "SERVER_SOFTWARE": return "Kestrel";
-				case "INSTANCE_ID": return "1";
-				case "INSTANCE_META_PATH": return "/LM/W3SVC/1";
-				case "APPL_MD_PATH": return "/LM/W3SVC/1/ROOT" + (Host.VirtualPath == "/" ? "" : Host.VirtualPath.TrimEnd('/'));
+				// The IIS site (WebForCore:Host:SiteId, #210).
+				case "INSTANCE_ID": return Host.SiteId.ToString(CultureInfo.InvariantCulture);
+				case "INSTANCE_META_PATH": return "/LM/W3SVC/" + Host.SiteId.ToString(CultureInfo.InvariantCulture);
+				case "APPL_MD_PATH": return AspNetCoreHost.ApplicationId(Host.SiteId, Host.VirtualPath);
 				// IIS's WebSocket module sets it on every request; Katana reads it to enable WebSockets (UseWebForms adds them).
 				case "WEBSOCKET_VERSION": return "13";
 			}
@@ -669,6 +677,10 @@ namespace System.Web.Hosting
 #if DebugWF4C
 				Debug.WriteLine($"Request {Context.Request.Path} finished");
 #endif
+				// webForCore: the runtime is done with the request (#214): the worker no longer aborts it when it stops, and
+				// the drain no longer waits for it. An accepted WebSocket or a file transfer runs on, and is aborted then.
+				if (pendingWebSocket == null && pendingTransfer == null) Host.RequestCompleted(Context);
+				(Context.Items[ReleaseRuntimeCountKey] as Action)?.Invoke();
 				if (pendingWebSocket != null) await RunWebSocket();
 				else if (pendingTransfer != null) await RunTransfer();
 			}
@@ -959,11 +971,13 @@ namespace System.Web.Hosting
 
 			// construct unknown headers as array list of name1,value1,...
 			var headers = new List<string>();
-
+			// webForCore: not the "Expect: 100-continue" webforcore-host added (WorkerProcess.ExpectHeader, #214).
+			bool hostAddedExpect = Context.Items.ContainsKey(WebFormsForCore.Hosting.WorkerProcess.HostAddedExpectKey);
 
 			foreach (var header in Context.Request.Headers)
 			{
 				string name = header.Key;
+				if (hostAddedExpect && string.Equals(name, "Expect", StringComparison.OrdinalIgnoreCase)) continue;
 				var strValues = header.Value;
 				string str;
 				switch (strValues.Count)
@@ -1212,9 +1226,17 @@ namespace System.Web.Hosting
 				length = fileSize - offset;
 			}
 
-			if (length == 0 || offset < 0 || length > fileSize - offset || SuppressOutput)
+			if (length == 0 || SuppressOutput)
 			{
 				return;
+			}
+
+			// webForCore: a range the file doesn't have (it became shorter after HttpResponse checked the range) is the
+			// HttpException of .NET Framework's worker requests (IIS7WorkerRequest, ISAPIWorkerRequest); it was sent as
+			// nothing (#187).
+			if (offset < 0 || length > fileSize - offset)
+			{
+				throw new HttpException(SR.GetString(SR.Invalid_range));
 			}
 
 			if (offset > 0)
@@ -1225,49 +1247,11 @@ namespace System.Web.Hosting
 			chunkEnded = false;
 			using (var noSyncContext = new SafeAsync())
 			{
-				if (length <= MaxChunkLength)
-				{
-					var fileBytes = ArrayPool<byte>.Shared.Rent((int)length);
-					try
-					{
-						int bytesRead = f.Read(fileBytes, 0, (int)length);
-						//SendResponseFromMemory(fileBytes, bytesRead);
-						Context.Response.Body.Write(fileBytes, 0, bytesRead);
-					}
-					finally
-					{
-						ArrayPool<byte>.Shared.Return(fileBytes);
-					}
-				}
-				else
-				{
-					var chunk = ArrayPool<byte>.Shared.Rent(MaxChunkLength);
-					try
-					{
-						var bytesRemaining = (int)length;
-
-						while (bytesRemaining > 0)
-						{
-							int bytesToRead = (bytesRemaining < MaxChunkLength) ? bytesRemaining : MaxChunkLength;
-							int bytesRead = f.Read(chunk, 0, bytesToRead);
-
-							//SendResponseFromMemory(chunk, bytesRead);
-							Context.Response.Body.Write(chunk, 0, bytesRead);
-							bytesRemaining -= bytesRead;
-
-							// flush to release keep memory
-							if ((bytesRemaining > 0) && (bytesRead > 0))
-							{
-								//FlushResponse(false);
-								Context.Response.Body.Flush();
-							}
-						}
-					}
-					finally
-					{
-						ArrayPool<byte>.Shared.Return(chunk);
-					}
-				}
+				// webForCore: reads until the range is sent or the file ends, as .NET Framework reads a file's range
+				// (HttpFileResponseElement); one Read was taken to fill the buffer, and the chunks' loop spun if Read
+				// returned 0 (#187).
+				var body = Context.Response.Body;
+				FileRange.Copy(f, body, length, body.Flush);
 			}
 		}
 
