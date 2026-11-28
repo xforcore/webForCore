@@ -111,6 +111,7 @@ jobs:
 
       # src/WebFormsForCore.TestApp rebuilt with its pages newer than their designer files, then started (#80).
       - name: TestApp smoke test
+        timeout-minutes: 10
         run: tools/ci/testapp-smoke.sh
 
       - name: Upload test results
@@ -193,6 +194,7 @@ jobs:
 
       # An application that references the webForCore package (not the projects) builds, runs and serves pages.
       - name: Package smoke test
+        timeout-minutes: 20
         run: tools/ci/package-smoke.sh "$RUNNER_TEMP/packages" ${{ steps.version.outputs.version }}
 
       - name: Upload packages
@@ -255,6 +257,7 @@ jobs:
 
       # src/WebFormsForCore.TestApp rebuilt with its pages newer than their designer files, then started (#80).
       - name: TestApp smoke test
+        timeout-minutes: 10
         run: tools/ci/testapp-smoke.sh
 
       - name: Upload test results
@@ -272,6 +275,7 @@ jobs:
         run: dotnet run tools/ci/check_assembly_identities.cs -- "$RUNNER_TEMP/packages"
 
       - name: Package smoke test
+        timeout-minutes: 20
         run: tools/ci/package-smoke.sh "$RUNNER_TEMP/packages" 0.0.0-windows.${{ github.run_number }}
 
   # The Web API gate on IIS 10 (#78): the same sample built for .NET Framework 4.8 against Microsoft's packages, served by
@@ -804,6 +808,85 @@ jobs:
         with:
           name: machinekey-framework
           path: ${{ runner.temp }}/machinekey/
+          if-no-files-found: warn
+
+  # .NET Framework's StringComparer.InvariantCultureIgnoreCase hash (#212), which System.Web uses for
+  # __VIEWSTATEGENERATOR and the <machineKey> IsolateApps and IsolateByAppId modifiers: webForCore builds the NLS sort key
+  # from src/WebFormsForCore.Web/FrameworkData/InvariantIgnoreCaseWeights.txt, the weights of the code units whose
+  # weights .NET Framework 4.8 gives the same on Windows Server 2022 and 2025 (invariant sort versions 6.4.3 and 6.5.2),
+  # and IIS.Gate.Tests' InvariantHashTests compare its hashes with test/webForCore.IIS.Gate.Tests/FrameworkData/
+  # invariant-hash-framework.tsv. tools/stringhash/FrameworkSortKeys reads the weights on each version again, checks the
+  # committed table and hashes against .NET Framework, and has 300,000 random strings of the table's characters hashed
+  # by .NET Framework and by webForCore's code; a difference fails the job. The 2025 job's output (the table merged with
+  # the 2022 job's, and the hashes) is the invariant-hash-framework artifact, to commit when the table or the strings
+  # change. It needs nothing of webForCore's build. Not a required check (docs/TESTING.md).
+  invariant-hash-framework-data-2022:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET (global.json)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Read the weights on Windows Server 2022 and check the committed table and hashes
+        run: |
+          dotnet build tools/stringhash/FrameworkSortKeys/FrameworkSortKeys.csproj -c Release -nodeReuse:false
+          tools/stringhash/FrameworkSortKeys/bin/Release/net48/FrameworkSortKeys.exe "$RUNNER_TEMP/invariant-hash" \
+            --check src/WebFormsForCore.Web/FrameworkData/InvariantIgnoreCaseWeights.txt \
+            test/webForCore.IIS.Gate.Tests/FrameworkData/invariant-hash-framework.tsv
+
+      - name: Upload the weights
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: invariant-hash-framework-2022
+          path: ${{ runner.temp }}/invariant-hash/
+          if-no-files-found: warn
+
+  invariant-hash-framework-data:
+    needs: invariant-hash-framework-data-2022
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET (global.json)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: invariant-hash-framework-2022
+          path: ${{ runner.temp }}/invariant-hash-2022
+
+      - name: Read the weights on Windows Server 2025, merge them with 2022's and check the committed table and hashes
+        run: |
+          dotnet build tools/stringhash/FrameworkSortKeys/FrameworkSortKeys.csproj -c Release -nodeReuse:false
+          tools/stringhash/FrameworkSortKeys/bin/Release/net48/FrameworkSortKeys.exe "$RUNNER_TEMP/invariant-hash" \
+            --other "$(ls "$RUNNER_TEMP"/invariant-hash-2022/full-*.txt)" \
+            --check src/WebFormsForCore.Web/FrameworkData/InvariantIgnoreCaseWeights.txt \
+            test/webForCore.IIS.Gate.Tests/FrameworkData/invariant-hash-framework.tsv
+          cmp src/WebFormsForCore.Web/FrameworkData/InvariantIgnoreCaseWeights.txt "$RUNNER_TEMP/invariant-hash/InvariantIgnoreCaseWeights.txt"
+
+      - name: Upload the table and the hashes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: invariant-hash-framework
+          path: ${{ runner.temp }}/invariant-hash/
           if-no-files-found: warn
 
   # A version tag: the tested packages become a GitHub release (not published to nuget.org), and the feed is rebuilt.

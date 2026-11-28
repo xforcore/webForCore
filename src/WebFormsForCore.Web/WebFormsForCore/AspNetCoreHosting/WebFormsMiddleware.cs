@@ -14,6 +14,7 @@ using System.Web;
 using System.Web.Hosting;
 using System.Web.SessionState;
 using System.Threading;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -33,6 +34,10 @@ namespace Microsoft.AspNetCore.Builder
 		public string VirtualPath { get; set; }
 		public string PhysicalPath { get; set; }
 		public string AppId { get; set; }
+		// webForCore: the IIS site's ID (#210): webforcore-host's WebForCore:Host:SiteId, or the same key in the
+		// application's configuration when it runs on its own; 1 (IIS's Default Web Site) if neither has it.
+		// HttpRuntime.AppDomainAppId (AppId) is /LM/W3SVC/<SiteId>/ROOT[/path].
+		public int SiteId { get; set; } = 1;
 		public bool HandleAllRequestsWithWebForms = false;
 		public bool UseClassicMode = true;
 		public IEnumerable<string> HandleExtensions = null;
@@ -87,7 +92,7 @@ namespace Microsoft.AspNetCore.Builder
 
 		public WebFormsMiddleware(Core.RequestDelegate next, Action<WebFormsOptions> optionsBuilder,
 			IHostApplicationLifetime lifetime = null, ILoggerFactory loggerFactory = null, IWebHostEnvironment environment = null,
-			WebServerConfigurationAccessor webServerAccessor = null)
+			WebServerConfigurationAccessor webServerAccessor = null, IConfiguration configuration = null)
 		{
 			this.next = next;
 			this.lifetime = lifetime;
@@ -98,10 +103,11 @@ namespace Microsoft.AspNetCore.Builder
 			VirtualPath = "/";
 			// app.UseAspNetCoreSessionProvider() sets the provider before UseWebForms.
 			UseAspNetCoreSession = SessionStateModule.ProviderOverride != null;
+			SiteId = ReadSiteId(WorkerProcess.HostSiteId ?? configuration?[SiteIdSetting]);
 
 			optionsBuilder?.Invoke(new WebFormsOptions(this));
 
-			AppId = ApplicationManager.CreateApplicationId(VirtualPath, PhysicalPath);
+			AppId = AspNetCoreHost.ApplicationId(SiteId, VirtualPath);
 			WorkerProcess.ApplicationVirtualPath = VirtualPath;
 			if (IIS.Enabled)
 			{
@@ -131,11 +137,21 @@ namespace Microsoft.AspNetCore.Builder
 			recycleTimer = new Timer(_ => CheckRecycling(), null, Recycling.CheckInterval, Recycling.CheckInterval);
 		}
 
+		const string SiteIdSetting = "WebForCore:Host:SiteId";
+
+		static int ReadSiteId(string value)
+		{
+			if (string.IsNullOrEmpty(value)) return 1;
+			if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int siteId) || siteId < 1)
+				throw new InvalidOperationException($"{SiteIdSetting} is \"{value}\"; an IIS site's ID is a number, 1 or more.");
+			return siteId;
+		}
+
 		Application StartApplication()
 		{
 			var app = new Application();
 			Action onShutdown = () => OnApplicationShutdown(app);
-			var host = AspNetCoreHost.CreateForMiddleware(VirtualPath, PhysicalPath, HandleExtensions?.ToArray(), AddHandleExtensions.ToArray(),
+			var host = AspNetCoreHost.CreateForMiddleware(VirtualPath, PhysicalPath, SiteId, HandleExtensions?.ToArray(), AddHandleExtensions.ToArray(),
 				DefaultDocuments?.ToArray(), AddDefaultDocuments.ToArray(), HandleAllRequestsWithWebForms, UseClassicMode, UseAspNetCoreSession,
 				IIS.Enabled, onShutdown);
 			app.IsLegacyRequest = (Func<Core.HttpContext, bool>)host[0];
@@ -314,26 +330,51 @@ namespace Microsoft.AspNetCore.Builder
 
 		async Task InvokeApplication(Core.HttpContext context)
 		{
-			if (Volatile.Read(ref app.Retired) != 0)
+			// webForCore: the request counts as one of the runtime's (HttpRuntime's active requests) before the check that
+			// the application is still running, and until its response is complete (#214). HttpRuntime.Dispose drains the
+			// requests only after Retired is set, so either the request sees Retired and goes to the next worker, or the
+			// drain waits for it. It used to be counted only once it reached HttpRuntime.ProcessRequestInternal, after a
+			// thread hop: a request in that gap when the drain found none running got "Server Too Busy" (#209), or was
+			// aborted with the requests still in progress when the worker stopped (AbortRequests), and one whose response
+			// was still being completed was aborted too. The count ends once the runtime has completed the response
+			// (AspNetCoreWorkerRequest.Process): an accepted WebSocket runs on after that, and is aborted when the worker
+			// stops, as on IIS.
+			int released = 0;
+			void Release()
 			{
-				// The application is shutting down: the request goes to the next worker (the host sends it again when it has
-				// no body), as IIS sent new requests to the new process during a recycle.
-				context.Response.StatusCode = Core.StatusCodes.Status503ServiceUnavailable;
-				context.Response.Headers[WorkerProcess.RestartingHeader] = "1";
-				context.Response.Headers.RetryAfter = "1";
-				return;
+				if (Interlocked.Exchange(ref released, 1) == 0) HttpRuntime.DecrementActivePipelineCount();
 			}
-			if (app.IsLegacyRequest(context))
+			HttpRuntime.IncrementActivePipelineCount();
+			context.Items[AspNetCoreWorkerRequest.ReleaseRuntimeCountKey] = (Action)Release;
+			try
 			{
-				AllowSynchronousIO(context);
-				var requests = Interlocked.Increment(ref app.Requests);
-				await app.ProcessRequest(context);
-				if (Recycling.Requests > 0 && requests == Recycling.Requests)
-					Recycle(app, $"{requests} requests");
+				if (Volatile.Read(ref app.Retired) != 0)
+				{
+					// The application is shutting down: the request goes to the next worker (the host sends it again, with
+					// its body, #214), as IIS sent new requests to the new process during a recycle.
+					context.Response.StatusCode = Core.StatusCodes.Status503ServiceUnavailable;
+					context.Response.Headers[WorkerProcess.RestartingHeader] = "1";
+					context.Response.Headers.RetryAfter = "1";
+					return;
+				}
+				if (app.IsLegacyRequest(context))
+				{
+					AllowSynchronousIO(context);
+					var requests = Interlocked.Increment(ref app.Requests);
+					await app.ProcessRequest(context);
+					if (Recycling.Requests > 0 && requests == Recycling.Requests)
+						Recycle(app, $"{requests} requests");
+				}
+				else
+				{
+					// ASP.NET Core's own middleware, not the runtime's: the drain doesn't wait for it.
+					Release();
+					await next.Invoke(context);
+				}
 			}
-			else
+			finally
 			{
-				await next.Invoke(context);
+				Release();
 			}
 		}
 
