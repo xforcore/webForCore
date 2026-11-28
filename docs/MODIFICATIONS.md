@@ -134,6 +134,10 @@ commit that made it, and its issue, say why.
   one `Read` to fill its buffer, and its loop over 64 KB chunks spun if the file ended early. A range the file no longer
   has when it is sent is the `HttpException` of .NET Framework's worker requests ("Invalid range"); it was sent as
   nothing (#187).
+  `AspNetCoreHost.GetProcessToken`, `GetProcessUser` and `GetProcessSid` (the worker request's `GetUserToken`) give no
+  token, an empty name and no SID off Windows, where `WindowsIdentity.GetCurrent` threw
+  `PlatformNotSupportedException` for `Request.LogonUserIdentity` and under `<identity impersonate="true"/>` (#165);
+  [NAMESPACES.md](NAMESPACES.md#systemweb-srcwebformsforcoreweb) says what an application gets.
 - **Integrated-mode semantics** on the classic pipeline: writable `Response.Headers`, the Content-Type rule, the
   server name from the Host header, `X-AspNet-Version` and the default `Cache-Control: private` only once a managed
   handler ran, the response was flushed or an error was reported; a cache header (`Expires`, `Cache-Control`, ...) set
