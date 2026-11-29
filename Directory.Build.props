@@ -4,7 +4,7 @@
         <netlatest>net10.0</netlatest>
 
         <LangVersion>14</LangVersion>
-        <Version>0.10.1</Version>
+        <Version>0.10.2</Version>
         <AssemblyVersion>11.0.0.0</AssemblyVersion>
         <AssemblyFileVersion>11.0.0.0</AssemblyFileVersion>
         <FileVersion>11.0.0.0</FileVersion>
@@ -21,7 +21,7 @@
         <!-- System.Drawing and System.Drawing.Common: drawingForCore's packages (https://github.com/xforcore/drawingForCore,
              feed in nuget.config). -p:DrawingForCoreSource=<checkout> builds a local checkout's projects instead
              (Directory.Build.targets). -->
-        <DrawingForCoreVersion>0.3.0</DrawingForCoreVersion>
+        <DrawingForCoreVersion>0.4.0</DrawingForCoreVersion>
 
         <!-- Microsoft.IdentityModel.* and System.IdentityModel.Tokens.Jwt, for Katana's OpenID Connect, JWT, WS-Federation
              and Active Directory middleware: the version CoreWCF (System.Web.Extensions' WCF client support) already brings

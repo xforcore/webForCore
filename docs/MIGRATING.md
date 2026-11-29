@@ -263,7 +263,7 @@ too, which fails (`CS0103: The name 'lbl' does not exist in the current context`
     <RazorCompileOnPublish>false</RazorCompileOnPublish>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="webForCore" Version="0.10.1" />
+    <PackageReference Include="webForCore" Version="0.10.2" />
   </ItemGroup>
   <ItemGroup>
     <!-- CodeFile= pages and controls, Global.asax and App_Code are compiled at run time, as on IIS. -->
@@ -283,7 +283,7 @@ too, which fails (`CS0103: The name 'lbl' does not exist in the current context`
 ## 3. References
 
 Remove the .NET Framework references and Microsoft's ASP.NET NuGet packages. With the packages, add
-`<PackageReference Include="webForCore" Version="0.10.1" />` (the "Always" set below) and, for the frameworks the app
+`<PackageReference Include="webForCore" Version="0.10.2" />` (the "Always" set below) and, for the frameworks the app
 uses, the package of the same name with the `src/` folder's `webForCore.System.`/`webForCore.` prefix replaced by
 `webForCore.` (`webForCore.Web.Mvc`, `webForCore.Web.Http.WebHost`, `webForCore.Microsoft.AspNet.SignalR.SystemWeb`,
 `webForCore.Microsoft.Owin.Security.Cookies`, `webForCore.Web.Optimization`, ...).
@@ -481,7 +481,7 @@ These came up migrating real applications; each names one that needed it.
   `MembershipUser` and has `using System.Web.Security;` gets `CS0104: 'MembershipUser' is an ambiguous reference`
   (MVCForum). Keep it out of that library's compilation, as it was:
   ```xml
-  <PackageReference Include="webForCore.Web.ApplicationServices" Version="0.10.1" ExcludeAssets="compile" />
+  <PackageReference Include="webForCore.Web.ApplicationServices" Version="0.10.2" ExcludeAssets="compile" />
   ```
 - **A package's .NET Standard build can have less than its `net45` build** (#31). NuGet picks the .NET Standard build
   for .NET 10, and some packages built it with a smaller API. WindowsAzure.Storage 9.x has no synchronous blob methods
@@ -512,8 +512,8 @@ These came up migrating real applications; each names one that needed it.
   built on Microsoft's (IdentityServer3.Contrib.AccessTokenValidation on `Microsoft.Owin.Security.Jwt` 4.0.1) gets
   webForCore's as long as the application references webForCore's; the original package is used as it is.
   ```xml
-  <PackageReference Include="webForCore.Microsoft.Owin.Security.OpenIdConnect" Version="0.10.1" />
-  <PackageReference Include="webForCore.Microsoft.Owin.Security.Jwt" Version="0.10.1" />
+  <PackageReference Include="webForCore.Microsoft.Owin.Security.OpenIdConnect" Version="0.10.2" />
+  <PackageReference Include="webForCore.Microsoft.Owin.Security.Jwt" Version="0.10.2" />
   ```
   OpenID Connect, JWT, WS-Federation and Active Directory are built against **IdentityModel 8.19.1**, the version
   CoreWCF (System.Web.Extensions) brings to every webForCore application, where Microsoft's packages use 5.x
