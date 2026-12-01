@@ -166,7 +166,8 @@ commit that made it, and its issue, say why.
 - **Session state through ASP.NET Core's distributed cache:** `SessionStateModule.ProviderOverride`, which
   `UseAspNetCoreSessionProvider()` sets, takes the place of the store `<sessionState mode>` names
   (`AspNetCoreSessionProvider`). `InitModuleFromConfig` still returns at once for `mode="Off"`, as in the reference
-  source: the provider replaces the store and never turns session state on (#185).
+  source: the provider replaces the store and never turns session state on (#185). With the provider, the module's mode (`Session.Mode`, and the
+  InProc and delayed-item shortcuts `Init` takes) is `Custom`, as for any custom store on .NET Framework (#232).
 - **.NET's base class library, where an application sees the difference:** `HttpException` and its subclasses built
   with a null message have .NET Framework's `Exception` default ("Exception of type '...' was thrown."), not .NET's
   `ExternalException` one ("External component has thrown an exception."): Page.HandleError's `HttpUnhandledException`
