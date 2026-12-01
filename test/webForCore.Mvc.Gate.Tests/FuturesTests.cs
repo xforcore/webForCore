@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -53,7 +54,15 @@ namespace MvcGate
             Match field = Regex.Match(page, "<input name=\"state\" type=\"hidden\" value=\"([^\"]+)\"");
             Assert.True(field.Success, page);
             string value = WebUtility.HtmlDecode(field.Groups[1].Value);
-            Assert.DoesNotContain("Ada", value); // encrypted, not just encoded
+            // Encrypted, not just encoded: the decoded token holds none of the values in plain text. Search the bytes, not
+            // the base64 (random ciphertext's base64 contains "Ada" now and then, #233), for values long enough not to
+            // turn up in random bytes by chance: the city in UTF-8 and UTF-16, the name and the country in UTF-16.
+            byte[] token = Convert.FromBase64String(value); // MvcSerializer's MachineKeyWrapper: Convert.ToBase64String
+            foreach (byte[] plain in new[] { Encoding.UTF8.GetBytes("Leeds"), Encoding.Unicode.GetBytes("Leeds"),
+                Encoding.Unicode.GetBytes("Ada"), Encoding.Unicode.GetBytes("UK") })
+            {
+                Assert.True(token.AsSpan().IndexOf(plain) < 0, $"The state contains {Convert.ToHexString(plain)} in plain text.");
+            }
 
             HttpResponseMessage response = await _server.Client.PostAsync("/Futures/Wizard",
                 new FormUrlEncodedContent(new Dictionary<string, string> { ["state"] = value }));
