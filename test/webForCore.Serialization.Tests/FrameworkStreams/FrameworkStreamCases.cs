@@ -115,6 +115,14 @@ namespace WebForCore.Serialization.Tests
             // CompareInfo (#57): what a CaseInsensitiveComparer carries (a default NameValueCollection's comparer).
             new FrameworkStreamCase("compareinfo", () => new object[] { CultureInfo.GetCultureInfo("de-DE").CompareInfo, CultureInfo.InvariantCulture.CompareInfo }),
             new FrameworkStreamCase("caseinsensitivecomparer", () => new object[] { new System.Collections.CaseInsensitiveComparer(CultureInfo.GetCultureInfo("tr-TR")), System.Collections.CaseInsensitiveComparer.DefaultInvariant }),
+
+            // DelegateSerializationHolder (#234): a static method, an instance method with its target, a multicast
+            // delegate (entries from the last to the first) and a generic delegate type, whose generic argument is named
+            // with its assembly. Methods of .NET Framework types only, as everywhere in this file.
+            new FrameworkStreamCase("delegate-static", () => new object[] { (Func<string, string, string>)string.Concat }),
+            new FrameworkStreamCase("delegate-instance", () => new object[] { (Func<string, bool>)"Ada".StartsWith }),
+            new FrameworkStreamCase("delegate-multicast", () => new object[] { (Func<object, object, bool>)Delegate.Combine((Func<object, object, bool>)object.Equals, (Func<object, object, bool>)object.ReferenceEquals) }),
+            new FrameworkStreamCase("delegate-generic", () => new object[] { (Comparison<string>)string.CompareOrdinal }),
         };
 
         // What a runtime read is the graph it makes: the same reflection object (or DBNull, Missing, an equal CompareInfo, a
@@ -141,6 +149,17 @@ namespace WebForCore.Serialization.Tests
                 // Turkish upper-cases i to a dotted capital I; the invariant culture to I.
                 return actual is System.Collections.CaseInsensitiveComparer actualComparer
                     && Math.Sign(expectedComparer.Compare("i", "I")) == Math.Sign(actualComparer.Compare("i", "I"));
+            }
+            if (expected is Delegate expectedDelegate)
+            {
+                // The same methods in the same order, on equal targets (a read delegate's target is a copy).
+                if (!(actual is Delegate actualDelegate) || actual.GetType() != expected.GetType())
+                {
+                    return false;
+                }
+                Delegate[] expectedList = expectedDelegate.GetInvocationList(), actualList = actualDelegate.GetInvocationList();
+                return expectedList.Length == actualList.Length && expectedList.Zip(actualList, (e, a) =>
+                    e.Method.Equals(a.Method) && Equals(e.Target, a.Target)).All(same => same);
             }
             return Equals(expected, actual);
         }
