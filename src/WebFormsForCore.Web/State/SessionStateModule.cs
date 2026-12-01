@@ -430,6 +430,10 @@ namespace System.Web.SessionState {
         public void Init(HttpApplication app) {
             bool initModuleCalled = false;
             SessionStateSection config = RuntimeConfig.GetAppConfig().SessionState;
+            // webForCore (#232): with ProviderOverride (UseAspNetCoreSessionProvider()), the store is a custom provider,
+            // so the module behaves, and Session.Mode reports, as .NET Framework does for <sessionState mode="Custom">.
+            // mode="Off" stays off (#185).
+            SessionStateMode mode = ProviderOverride != null && config.Mode != SessionStateMode.Off ? SessionStateMode.Custom : config.Mode;
 
             if (!s_oneTimeInit) {
                 s_lock.AcquireWriterLock();
@@ -447,13 +451,13 @@ namespace System.Web.SessionState {
 
                         // See if we can try InProc optimization. See inline doc of s_allowInProcOptimization
                         // for details.
-                        if (config.Mode == SessionStateMode.InProc &&
+                        if (mode == SessionStateMode.InProc &&
                             _usingAspnetSessionIdManager) {
                             s_allowInProcOptimization = true;
                         }
 
-                        if (config.Mode != SessionStateMode.Custom &&
-                            config.Mode != SessionStateMode.Off &&
+                        if (mode != SessionStateMode.Custom &&
+                            mode != SessionStateMode.Off &&
                             !config.RegenerateExpiredSessionId) {
                             s_allowDelayedStateStoreItemCreation = true;
                         }
@@ -462,7 +466,7 @@ namespace System.Web.SessionState {
 
                         s_configRegenerateExpiredSessionId = config.RegenerateExpiredSessionId;
                         s_configCookieless = config.Cookieless;
-                        s_configMode = config.Mode;
+                        s_configMode = mode;
 
                         // The last thing to set in this if-block.
                         s_oneTimeInit = true;
