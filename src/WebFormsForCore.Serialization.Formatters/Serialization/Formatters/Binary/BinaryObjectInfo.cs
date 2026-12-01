@@ -166,7 +166,12 @@ namespace WebFormsForCore.Serialization.Formatters.Binary
             {
                 // surrogate does not have this problem since user has pass in through the BF's ctor
                 _si = new SerializationInfo(objectType, converter);
-                _cache = new SerObjectInfoCache(objectType);
+                // webForCore: a null member declared as one of the port's stand-ins for an mscorlib type is typed as that
+                // type, as .NET Framework writes it (#234: DelegateSerializationHolder+DelegateEntry.delegateEntry).
+                string? frameworkName = DelegateSurrogates.FrameworkTypeName(objectType);
+                _cache = frameworkName != null
+                    ? new SerObjectInfoCache(frameworkName, FrameworkSurrogates.Mscorlib, hasTypeForwardedFrom: false)
+                    : new SerObjectInfoCache(objectType);
                 _isSi = true;
             }
             else if (!ReferenceEquals(objectType, Converter.s_typeofObject) && Converter.s_typeofISerializable.IsAssignableFrom(objectType))

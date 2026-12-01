@@ -166,7 +166,8 @@ commit that made it, and its issue, say why.
 - **Session state through ASP.NET Core's distributed cache:** `SessionStateModule.ProviderOverride`, which
   `UseAspNetCoreSessionProvider()` sets, takes the place of the store `<sessionState mode>` names
   (`AspNetCoreSessionProvider`). `InitModuleFromConfig` still returns at once for `mode="Off"`, as in the reference
-  source: the provider replaces the store and never turns session state on (#185).
+  source: the provider replaces the store and never turns session state on (#185). With the provider, the module's mode (`Session.Mode`, and the
+  InProc and delayed-item shortcuts `Init` takes) is `Custom`, as for any custom store on .NET Framework (#232).
 - **.NET's base class library, where an application sees the difference:** `HttpException` and its subclasses built
   with a null message have .NET Framework's `Exception` default ("Exception of type '...' was thrown."), not .NET's
   `ExternalException` one ("External component has thrown an exception."): Page.HandleError's `HttpUnhandledException`
@@ -238,6 +239,10 @@ commit that made it, and its issue, say why.
   types that have no `TypeForwardedFrom` are written as mscorlib's. `CompareInfo` (a `CaseInsensitiveComparer`'s
   member) is written in .NET Framework 4.8's layout (`m_name`, `win32LCID`, `culture`, `m_SortVersion`) and read by
   .NET itself; for this, `BinaryFormatter.Core.cs` tells the selector it wraps whether it is writing (#57).
+  Delegates are written as .NET Framework 4.8 writes them (a `System.DelegateSerializationHolder` with a
+  `DelegateEntry` chain; `DelegateSurrogates.cs`, #234), and the reader binds those two names (in mscorlib) to the
+  port's `DelegateHolder` and `DelegateEntry`. A null `delegateEntry` member is typed as mscorlib's `DelegateEntry`, as
+  .NET Framework writes it: `BinaryObjectInfo.InitSerialize` names a surrogated stand-in type by its mscorlib name.
 - **System.Configuration's `AssemblyRef.SystemConfiguration`** (webForCore's `AssemblyRef.cs`) names
   System.Configuration.ConfigurationManager 14.5.0.0, this assembly, instead of .NET's System.Configuration 4.0.0.0
   facade, which forwards only public types: the Reference Source creates `ConfigurationManagerInternal`,
