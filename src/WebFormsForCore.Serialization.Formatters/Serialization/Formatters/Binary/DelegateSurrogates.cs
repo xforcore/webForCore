@@ -56,6 +56,9 @@ namespace WebFormsForCore.Serialization.Formatters.Binary
             return typeName == HolderTypeName ? typeof(DelegateHolder) : typeof(DelegateEntry);
         }
 
+        // The mscorlib name of a port class that stands in for one, for a null member declared as it (BinaryObjectInfo).
+        internal static string? FrameworkTypeName(Type type) => type == typeof(DelegateEntry) ? EntryTypeName : null;
+
         // .NET's own DelegateSerializationHolder, what a stream's names resolve to on .NET without BindHolder.
         internal static bool IsRuntimeHolder(Type type) =>
             (type.FullName == HolderTypeName || type.FullName == EntryTypeName) && type.Assembly == typeof(object).Assembly;
@@ -128,7 +131,8 @@ namespace WebFormsForCore.Serialization.Formatters.Binary
                 info.AddValue("targetTypeAssembly", entry.targetTypeAssembly, typeof(string));
                 info.AddValue("targetTypeName", entry.targetTypeName, typeof(string));
                 info.AddValue("methodName", entry.methodName, typeof(string));
-                info.AddValue("delegateEntry", entry.delegateEntry, typeof(object));
+                // Declared as the field is, so that a null one is typed DelegateEntry too (BinaryTypeConverter).
+                info.AddValue("delegateEntry", entry.delegateEntry, typeof(DelegateEntry));
             }
 
             public object SetObjectData(object obj, SerializationInfo info, StreamingContext context, ISurrogateSelector? selector)
