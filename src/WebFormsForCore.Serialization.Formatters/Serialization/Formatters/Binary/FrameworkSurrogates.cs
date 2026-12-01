@@ -119,6 +119,11 @@ namespace WebFormsForCore.Serialization.Formatters.Binary
             {
                 return s_collection;
             }
+            ISerializationSurrogate? delegateSurrogate = DelegateSurrogates.GetSurrogate(type, writing); // #234
+            if (delegateSurrogate != null)
+            {
+                return delegateSurrogate;
+            }
             return ReflectionSurrogates.GetSurrogate(type); // #156
         }
 

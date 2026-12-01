@@ -959,6 +959,16 @@ namespace WebFormsForCore.Serialization.Formatters.Binary
                     return holder;
                 }
             }
+            // webForCore: and .NET Framework's DelegateSerializationHolder and its DelegateEntry (delegates), by the
+            // port's DelegateHolder and DelegateEntry (#234); .NET's holder doesn't read them.
+            if (type == null || DelegateSurrogates.IsRuntimeHolder(type))
+            {
+                Type? holder = DelegateSurrogates.BindHolder(assemblyString, typeString);
+                if (holder != null)
+                {
+                    return holder;
+                }
+            }
             if (type == null)
             {
                 type = FastBindToType(assemblyString, typeString);

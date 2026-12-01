@@ -239,6 +239,10 @@ commit that made it, and its issue, say why.
   types that have no `TypeForwardedFrom` are written as mscorlib's. `CompareInfo` (a `CaseInsensitiveComparer`'s
   member) is written in .NET Framework 4.8's layout (`m_name`, `win32LCID`, `culture`, `m_SortVersion`) and read by
   .NET itself; for this, `BinaryFormatter.Core.cs` tells the selector it wraps whether it is writing (#57).
+  Delegates are written as .NET Framework 4.8 writes them (a `System.DelegateSerializationHolder` with a
+  `DelegateEntry` chain; `DelegateSurrogates.cs`, #234), and the reader binds those two names (in mscorlib) to the
+  port's `DelegateHolder` and `DelegateEntry`. A null `delegateEntry` member is typed as mscorlib's `DelegateEntry`, as
+  .NET Framework writes it: `BinaryObjectInfo.InitSerialize` names a surrogated stand-in type by its mscorlib name.
 - **System.Configuration's `AssemblyRef.SystemConfiguration`** (webForCore's `AssemblyRef.cs`) names
   System.Configuration.ConfigurationManager 14.5.0.0, this assembly, instead of .NET's System.Configuration 4.0.0.0
   facade, which forwards only public types: the Reference Source creates `ConfigurationManagerInternal`,
