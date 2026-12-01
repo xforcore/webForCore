@@ -701,6 +701,8 @@ provider); the rest of `<sessionState>` applies, as on IIS:
   and no session cookie is sent. A page with `EnableSessionState="false"`, the pages `<pages enableSessionState="false">`
   covers and an MVC controller with `[SessionState(SessionStateBehavior.Disabled)]` have none either. Up to 0.10.0 the
   provider turned session state on under `mode="Off"` (#185).
+- **It's a custom store.** `Session.Mode` is `Custom`, as .NET Framework reports for any custom provider, whatever
+  `<sessionState mode>` says. Up to 0.10.2 it reported Web.config's mode (#232).
 
 - **Every session value must be serializable**, as with StateServer and SQLServer: each one is serialized at the end
   of the request. A value that isn't (a view model in MVC's `TempData` that isn't `[Serializable]`, MVCForum's

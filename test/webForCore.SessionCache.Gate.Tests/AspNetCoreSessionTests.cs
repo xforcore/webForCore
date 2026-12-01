@@ -98,6 +98,8 @@ namespace SessionCacheGate
             var page = await SessionProbes.Probe(_site.A, url);
             Assert.Equal("present", page["session"]);
             Assert.Contains("ASP.NET_SessionId=" + page["id"], page.SetCookie);
+            // A custom store provider is mode Custom, as on .NET Framework, whatever Web.config's mode (StateServer here, #232).
+            Assert.Equal("Custom", page["mode"]);
         }
 
         [Theory]
