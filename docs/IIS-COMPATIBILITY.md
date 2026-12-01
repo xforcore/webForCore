@@ -147,7 +147,7 @@ IIS hands ASP.NET a worker request (`HttpWorkerRequest`); on Kestrel this is `As
 | URL authorization (`<system.web>` and `<system.webServer>`) | Works | |
 | Windows (Negotiate, Kerberos, NTLM) | Not built | Kestrel's Negotiate handler exists but isn't connected to System.Web's `User` |
 | Basic, Digest | Not built | There are no Windows accounts to check against |
-| Impersonation | Not possible | There's no Windows identity to impersonate. Off Windows `<identity impersonate="true"/>` is accepted and impersonates nothing: requests run as the worker process's user (#165). On Windows a request under it fails (500) |
+| Impersonation | Not possible | There's no Windows identity to impersonate. Off Windows `<identity impersonate="true"/>` is accepted and impersonates nothing: requests run as the worker process's user (#165). On Windows it impersonates the worker process's account, not IIS's anonymous account (IUSR) or the application pool identity (#235; a 500 up to 0.10.2) |
 | WS-Federation through Windows Identity Foundation (`WSFederationAuthenticationModule`, `SessionAuthenticationModule`, `<system.identityModel>`) | Not available | .NET has no `System.IdentityModel` (WIF), #119. Katana's `Microsoft.Owin.Security.WsFederation` signs in with WS-Federation on OWIN ([NAMESPACES.md](NAMESPACES.md#summary-of-what-doesnt-work)) |
 
 ## Deployment tools

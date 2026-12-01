@@ -314,10 +314,27 @@ namespace System.Web.Hosting
 		// request has no user token (IntPtr.Zero, as .NET Framework's SimpleWorkerRequest): LOGON_USER and AUTH_TYPE stay
 		// empty, as IIS gives them for an anonymous request, LogonUserIdentity is null (HttpWorkerRequest.
 		// GetLogonUserIdentity's "invalid token"), and <identity impersonate="true"/> impersonates nothing
-		// (ClientImpersonationContext impersonates only a token). Windows is unchanged.
-		public SecurityIdentifier GetProcessSid() => OperatingSystem.IsWindows() ? WindowsIdentity.GetCurrent().User : null;
-        public IntPtr GetProcessToken() => OperatingSystem.IsWindows() ? WindowsIdentity.GetCurrent().Token : IntPtr.Zero;
-        public string GetProcessUser() => OperatingSystem.IsWindows() ? WindowsIdentity.GetCurrent().Name : string.Empty;
+		// (ClientImpersonationContext impersonates only a token).
+		//
+		// On Windows the worker request's token is the worker process's account, as an impersonation token (#235):
+		// ImpersonationContext sets it on the thread with SetThreadToken, which takes only an impersonation token (IIS
+		// hands it IUSR's), and WindowsIdentity.GetCurrent().Token is the process's primary token, so every request under
+		// <identity impersonate="true"/> failed with a 500. Within WindowsIdentity.RunImpersonated(process token),
+		// GetCurrent() is the thread's token, an impersonation token of the same account, made with public APIs only
+		// (CONTRIBUTING.md rule 7). The identity is kept for the process's life: its Token is a handle it owns, which
+		// GetCurrent()'s identities closed when they were collected.
+		private static readonly WindowsIdentity s_processIdentity = OperatingSystem.IsWindows() ? CreateProcessIdentity() : null;
+
+		[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+		private static WindowsIdentity CreateProcessIdentity()
+		{
+			using WindowsIdentity process = WindowsIdentity.GetCurrent();
+			return WindowsIdentity.RunImpersonated(process.AccessToken, () => WindowsIdentity.GetCurrent());
+		}
+
+		public SecurityIdentifier GetProcessSid() => OperatingSystem.IsWindows() ? s_processIdentity.User : null;
+        public IntPtr GetProcessToken() => OperatingSystem.IsWindows() ? s_processIdentity.Token : IntPtr.Zero;
+        public string GetProcessUser() => OperatingSystem.IsWindows() ? s_processIdentity.Name : string.Empty;
 
         public override object InitializeLifetimeService()
         {

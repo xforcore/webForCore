@@ -115,8 +115,8 @@ Caveats:
   first, or uses `User.Identity`. `<identity impersonate="true"/>` impersonates nothing (ASP.NET impersonates only a
   token, `ClientImpersonationContext`): requests run as the worker process's user. On Windows the worker request has
   the worker process's token, as Visual Studio's development server (Cassini, which it comes from) had, so
-  `LogonUserIdentity` is the process's account, not authenticated, and a page under `impersonate="true"` fails with
-  a 500 (impersonating that token fails).
+  `LogonUserIdentity` is the process's account, not authenticated, and a page under `impersonate="true"` runs as
+  that account (an impersonation token of it; it failed with a 500 up to 0.10.2, #235).
 - **`System.Web.Mail.SmtpMail.Send`** sends with `System.Net.Mail.SmtpClient` instead of Windows CDO
   (`WebFormsForCore/SmtpMailSender.cs`). The message's CDO fields (`smtpserver`, `smtpserverport`, `smtpusessl`,
   `smtpauthenticate` with `sendusername`/`sendpassword`, `sendusing` with a pickup directory) are honoured; without

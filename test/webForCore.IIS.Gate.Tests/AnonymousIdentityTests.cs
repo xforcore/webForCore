@@ -40,13 +40,14 @@ namespace IISGate
         }
 
         // <identity impersonate="true"/>: off Windows there is no token, and ASP.NET impersonates only a token
-        // (ClientImpersonationContext), so the page runs as the worker process's user. Not on Windows: there the worker
-        // request's token is the process's, and impersonating it fails (a 500, unchanged by #165).
-        [NotOnWindowsFact("the page answers 500 there: impersonating the worker request's token (the process's, from WindowsIdentity.GetCurrent) fails; unchanged by #165")]
+        // (ClientImpersonationContext), so the page runs as the worker process's user. On Windows it impersonates the
+        // worker request's token, an impersonation token of the worker process's account (#235; it was the primary token,
+        // which SetThreadToken refuses: a 500).
+        [Fact]
         public async Task APageUnderImpersonationRuns()
         {
             var (response, body) = await Get("/identity/impersonate/Default.aspx");
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}");
             Assert.Contains("LOGON_USER: []\n", body);
             Assert.Contains("AUTH_TYPE: []\n", body);
             Assert.Contains("ran\n", body);
