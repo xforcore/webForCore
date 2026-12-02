@@ -1,0 +1,1 @@
+<%@ Page Language="C#" %><%-- #241: how the plugin manager (PluginManager.cs) went, from a page not compiled against the plugin. --%><% Response.ContentType = "text/plain"; Response.Write("plugin: " + HostSample.PluginManager.Status); %>

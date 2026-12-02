@@ -180,6 +180,43 @@ namespace HostTests
             Assert.True(worker.WaitForExit(30000), "the worker was still running 30 s after its host ended");
         }
 
+        // #241: an application whose plugin manager copies its plugin assemblies to Temporary ASP.NET Files before it starts,
+        // renaming a copy in use out of the way, then loads them and compiles pages against them (PluginManager.cs, as
+        // nopCommerce's and SmartStoreNET's do), restarts while a request goes on: each time, its next worker replaces the
+        // copy, and the copy a worker has loaded can be renamed, as on .NET Framework. On Windows .NET's loader kept the
+        // copy open without delete sharing, so after nopCommerce's installer restart the rename failed ("being used by
+        // another process"); webForCore now loads such assemblies from a shadow copy (AssemblyLoaderNetCore.LoadProbed).
+        [Fact]
+        public async Task AfterARestartThePluginManagerCanReplaceTheOldWorkersPluginCopies()
+        {
+            var address = new Uri($"http://127.0.0.1:{FreePort()}");
+            var start = WebForCoreHost.StartInfo(Repository, SampleDirectory, Sample, new Dictionary<string, string>
+            {
+                ["Kestrel__Endpoints__Http__Url"] = address.ToString(),
+            }, out var temp);
+            using var host = new Running(start, address, temp);
+            var response = await host.GetAsync("/Plugin.aspx");
+            var body = await response.Content.ReadAsStringAsync();
+            const string Expected = "plugin: ok (copied; self-rename ok), host plugin";
+            Assert.True(body == Expected, host.Unexpected("/Plugin.aspx", response, body));
+
+            for (int restart = 1; restart <= 3; restart++)
+            {
+                // The restart is known while its request goes on (3 s); the page is asked for meanwhile.
+                var restarting = host.Client.GetAsync("/RestartSlow.aspx");
+                await Task.Delay(500);
+                response = await host.Client.GetAsync("/Plugin.aspx");
+                body = await response.Content.ReadAsStringAsync();
+                // Replaced as nopCommerce's plugin manager does it: copied over, or renamed out of the way and copied.
+                if (body != Expected && body != "plugin: ok (renamed and copied; self-rename ok), host plugin")
+                {
+                    var status = await (await host.Client.GetAsync("/PluginStatus.aspx")).Content.ReadAsStringAsync();
+                    Assert.Fail(host.Unexpected($"/Plugin.aspx after restart {restart} ({status})", response, body));
+                }
+                Assert.Equal(HttpStatusCode.OK, (await restarting).StatusCode);
+            }
+        }
+
         // Without webforcore-host (dotnet run), the application serves its own endpoints, and a restart stops the process
         // (for whatever started it to start it again).
         [Fact]

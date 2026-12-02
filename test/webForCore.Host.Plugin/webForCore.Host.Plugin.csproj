@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- #241: a plugin assembly for test/webForCore.Host.Sample, which copies it to bin_dotnet/plugins (not probed) and
+       loads it from Temporary ASP.NET Files as nopCommerce's and SmartStoreNET's plugin managers do (PluginManager.cs). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>HostPlugin</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

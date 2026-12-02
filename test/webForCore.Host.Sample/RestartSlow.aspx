@@ -1,0 +1,1 @@
+<%@ Page Language="C#" %><%-- #241: the application restarts while this request goes on, as nopCommerce's installer restarts it: the old worker is still running when the restart is known. --%><% HttpRuntime.UnloadAppDomain(); System.Threading.Thread.Sleep(3000); %>restarted
