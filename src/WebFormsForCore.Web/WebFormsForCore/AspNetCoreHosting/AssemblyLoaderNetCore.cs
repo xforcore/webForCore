@@ -284,18 +284,41 @@ namespace System.Web.Hosting
 			{
 				return context.LoadFromAssemblyPath(path);
 			}
-			string folder = ShadowFolder();
-			string relative = Path.GetRelativePath(tempPath, path);
-			string copy = Path.Combine(folder, relative);
-			Directory.CreateDirectory(Path.GetDirectoryName(copy));
-			File.Copy(path, copy, true);
-			string symbols = Path.ChangeExtension(path, ".pdb");
-			if (File.Exists(symbols))
+			// One copy per file and worker, made under the lock: two threads can resolve the same assembly at once, and
+			// one mustn't rewrite the copy while the other loads it. The load itself is outside the lock.
+			string copy;
+			lock (shadowLock)
 			{
-				try { File.Copy(symbols, Path.ChangeExtension(copy, ".pdb"), true); } catch (IOException) { }
+				copy = Path.Combine(ShadowFolder(), Path.GetRelativePath(tempPath, path));
+				if (!shadowCopies.Contains(copy))
+				{
+					Directory.CreateDirectory(Path.GetDirectoryName(copy));
+					File.Copy(path, copy, true);
+					string symbols = Path.ChangeExtension(path, ".pdb");
+					if (File.Exists(symbols))
+					{
+						try { File.Copy(symbols, Path.ChangeExtension(copy, ".pdb"), true); } catch (IOException) { }
+					}
+					shadowCopies.Add(copy);
+				}
 			}
-			return context.LoadFromAssemblyPath(copy);
+			// A file just written can be open for a moment in another process (an anti-virus scanner reading it): the
+			// load is tried again, for up to 5 s, while it is a sharing violation.
+			for (int attempt = 1; ; attempt++)
+			{
+				try
+				{
+					return context.LoadFromAssemblyPath(copy);
+				}
+				catch (FileLoadException ex) when (ex.HResult == SharingViolation && attempt < 50)
+				{
+					Thread.Sleep(100);
+				}
+			}
 		}
+
+		const int SharingViolation = unchecked((int)0x80070020);
+		static readonly HashSet<string> shadowCopies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 		static bool IsIn(string folder, string path)
 		{
