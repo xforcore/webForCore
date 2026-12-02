@@ -268,6 +268,103 @@ namespace System.Web.Hosting
 			}
 		}
 
+		// webForCore (#241): on Windows, .NET keeps an assembly it loaded from a path open without delete sharing, so the
+		// file can't be renamed, deleted or replaced while the process runs; .NET Framework allowed renaming it.
+		// Applications that put assemblies in their dynamic directory (Temporary ASP.NET Files) and load them by name
+		// rely on that: nopCommerce's and SmartStoreNET's plugin managers copy their plugins there when the application
+		// starts, renaming a copy in use out of the way, and after a restart the previous worker still has the copies
+		// loaded ("rename failed, cannot initialize plugin": every request was a 500). So on Windows an assembly found
+		// in the codegen folder, other than BuildManager's own (App_*, which it loads by path), is loaded from a copy in
+		// a folder of this worker's (ShadowFolder), as ASP.NET's shadow copying on .NET Framework left the files the
+		// application works with free. Elsewhere an open file can be renamed or replaced, and the file is loaded as it is.
+		static Assembly LoadProbed(AssemblyLoadContext context, string path)
+		{
+			if (!OperatingSystem.IsWindows() || tempPath == null || !IsIn(tempPath, path) ||
+				Path.GetFileName(path).StartsWith(System.Web.Compilation.BuildManager.AssemblyNamePrefix, StringComparison.OrdinalIgnoreCase))
+			{
+				return context.LoadFromAssemblyPath(path);
+			}
+			// One copy per file and worker, made under the lock: two threads can resolve the same assembly at once, and
+			// one mustn't rewrite the copy while the other loads it. The load itself is outside the lock.
+			string copy;
+			lock (shadowLock)
+			{
+				copy = Path.Combine(ShadowFolder(), Path.GetRelativePath(tempPath, path));
+				if (!shadowCopies.Contains(copy))
+				{
+					Directory.CreateDirectory(Path.GetDirectoryName(copy));
+					File.Copy(path, copy, true);
+					string symbols = Path.ChangeExtension(path, ".pdb");
+					if (File.Exists(symbols))
+					{
+						try { File.Copy(symbols, Path.ChangeExtension(copy, ".pdb"), true); } catch (IOException) { }
+					}
+					shadowCopies.Add(copy);
+				}
+			}
+			// A file just written can be open for a moment in another process (an anti-virus scanner reading it): the
+			// load is tried again, for up to 5 s, while it is a sharing violation.
+			for (int attempt = 1; ; attempt++)
+			{
+				try
+				{
+					return context.LoadFromAssemblyPath(copy);
+				}
+				catch (FileLoadException ex) when (ex.HResult == SharingViolation && attempt < 50)
+				{
+					Thread.Sleep(100);
+				}
+			}
+		}
+
+		const int SharingViolation = unchecked((int)0x80070020);
+		static readonly HashSet<string> shadowCopies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+		static bool IsIn(string folder, string path)
+		{
+			var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+			return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+		}
+
+		// webForCore (#241): this worker's shadow copy folder, webforcore-shadow\<process id>-<start time> in the user's
+		// temporary folder. Folders of processes that have ended are removed the first time a worker needs its own.
+		static string shadowFolder;
+		static readonly object shadowLock = new object();
+		static string ShadowFolder()
+		{
+			lock (shadowLock)
+			{
+				if (shadowFolder != null) return shadowFolder;
+				var root = Path.Combine(Path.GetTempPath(), "webforcore-shadow");
+				var self = Process.GetCurrentProcess();
+				var name = self.Id + "-" + self.StartTime.ToUniversalTime().Ticks;
+				Directory.CreateDirectory(root);
+				foreach (var stale in Directory.EnumerateDirectories(root))
+				{
+					if (string.Equals(Path.GetFileName(stale), name, StringComparison.OrdinalIgnoreCase) || IsRunning(Path.GetFileName(stale))) continue;
+					try { Directory.Delete(stale, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+				}
+				shadowFolder = Path.Combine(root, name);
+				Directory.CreateDirectory(shadowFolder);
+				return shadowFolder;
+			}
+		}
+
+		// Whether the process a shadow folder is named after (<id>-<start time>) is still running.
+		static bool IsRunning(string folderName)
+		{
+			var parts = folderName.Split('-');
+			if (parts.Length != 2 || !int.TryParse(parts[0], out var id) || !long.TryParse(parts[1], out var ticks)) return false;
+			try
+			{
+				using var process = Process.GetProcessById(id);
+				return process.StartTime.ToUniversalTime().Ticks == ticks;
+			}
+			catch (ArgumentException) { return false; }
+			catch (InvalidOperationException) { return false; }
+			catch (System.ComponentModel.Win32Exception) { return true; }
+		}
+
 		static bool IsAssembly(string path)
 		{
 			try
@@ -392,7 +489,7 @@ namespace System.Web.Hosting
 				// webForCore: a native .exe (an apphost next to its .dll) isn't an assembly fusion would have found.
 				.Where(p => File.Exists(p.FullName) && (!p.FullName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || IsAssembly(p.FullName)));
 			var assembly = files
-				.Select(p => context.LoadFromAssemblyPath(p.FullName))
+				.Select(p => LoadProbed(context, p.FullName))
 				// webForCore: as fusion, the version is checked only for a strong-named reference; one without a public
 				// key token binds to the assembly of that name found, whatever its version (#171).
 				.Where(assembly => assembly != null &&

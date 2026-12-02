@@ -1,0 +1,1 @@
+<%@ Page Language="C#" %><%@ Import Namespace="HostPlugin" %><%-- #241: how the plugin manager (PluginManager.cs) went, and the plugin it loaded, which this page is compiled against. --%><% Response.ContentType = "text/plain"; Response.Write("plugin: " + HostSample.PluginManager.Status + ", " + Plugin.Name); %>
