@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- webForCore.Compat (optional): .NET Framework's System.AppDomain and System.AppDomainSetup, with the members .NET
+         removed, for .NET Framework DLLs an application can't replace (docs/MIGRATING.md, "Old .NET Framework DLLs that
+         call AppDomain members .NET removed"). The package also carries WebFormsForCore.Compat.Facade's mscorlib.dll,
+         which sends those two types here and every other type where .NET's own mscorlib facade does. Both are runtime
+         assets only: applications don't compile against them. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <Nullable>disable</Nullable>
+        <AssemblyName>WebFormsForCore.Compat</AssemblyName>
+        <RootNamespace>System</RootNamespace>
+        <SignAssembly>True</SignAssembly>
+        <AssemblyOriginatorKeyFile>..\SigningKey\WebFormsForCore.snk</AssemblyOriginatorKeyFile>
+        <!-- CS0436: this assembly's System.AppDomain and System.AppDomainSetup are meant to take the names; .NET's are
+             reached through the "core" alias. SYSLIB0003, 0037: the security and hash parameters .NET Framework's
+             members take, which are ignored as .NET ignores them. -->
+        <NoWarn>$(NoWarn);CS0436;CS0618;CS0672;SYSLIB0003;SYSLIB0018;SYSLIB0037;SYSLIB0044;CA1416</NoWarn>
+
+        <PackageId>webForCore.Compat</PackageId>
+        <Title>webForCore.Compat</Title>
+        <Product>webForCore.Compat</Product>
+        <Description>Optional: .NET Framework's AppDomain and AppDomainSetup members that .NET removed (DefineDynamicAssembly, PrivateBinPath, ConfigurationFile, ...), for .NET Framework DLLs on webForCore</Description>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <PackageTags>webforms;aspnet;system.web;porting;net10;appdomain</PackageTags>
+        <!-- Runtime assets only (lib/net10.0, with an empty ref/net10.0): an application that compiled against them would
+             have two System.AppDomain types. -->
+        <IncludeBuildOutput>false</IncludeBuildOutput>
+        <NoWarn>$(NoWarn);NU5100;NU5128;NU5131</NoWarn>
+    </PropertyGroup>
+
+    <!-- .NET's System.Runtime also as "core", for .NET's own AppDomain. -->
+    <Target Name="WebForCoreCompatCoreAlias" AfterTargets="ResolveAssemblyReferences">
+        <ItemGroup>
+            <ReferencePath Condition="'%(Filename)' == 'System.Runtime'">
+                <Aliases>global,core</Aliases>
+            </ReferencePath>
+        </ItemGroup>
+    </Target>
+
+    <ItemGroup>
+        <None Include="..\..\README.md" Pack="True" PackagePath="\" />
+        <None Include="$(OutputPath)WebFormsForCore.Compat.dll" Pack="True" PackagePath="lib\net10.0\" Visible="false" />
+        <None Include="..\WebFormsForCore.Compat.Facade\bin\$(Configuration)\net10.0\mscorlib.dll" Pack="True" PackagePath="lib\net10.0\" Visible="false" />
+        <None Include="_._" Pack="True" PackagePath="ref\net10.0\" />
+    </ItemGroup>
+</Project>

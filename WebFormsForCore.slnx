@@ -42,6 +42,11 @@
   <Project Path="src/WebFormsForCore.Web.Extensions/WebFormsForCore.Web.Extensions.csproj">
     <BuildDependency Project="src/WebFormsForCore.Build/WebFormsForCore.Build.csproj" />
   </Project>
+  <Project Path="src/WebFormsForCore.Compat/WebFormsForCore.Compat.csproj" />
+  <Project Path="src/WebFormsForCore.Compat.Facade/WebFormsForCore.Compat.Facade.csproj">
+    <BuildDependency Project="src/WebFormsForCore.Build/WebFormsForCore.Build.csproj" />
+    <BuildDependency Project="src/WebFormsForCore.Compat/WebFormsForCore.Compat.csproj" />
+  </Project>
   <Project Path="src/WebFormsForCore.Web.Infrastructure/WebFormsForCore.Web.Infrastructure.csproj">
     <BuildDependency Project="src/WebFormsForCore.Build/WebFormsForCore.Build.csproj" />
   </Project>

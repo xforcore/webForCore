@@ -602,6 +602,41 @@ These came up migrating real applications; each names one that needed it.
     `IClassMetadata.GetPropertyValues(obj)`/`SetPropertyValues(obj, values)`, `ICache`'s new async members, and
     NHibernate.Caches.SysCache2 5.x.
 
+### Old .NET Framework DLLs that call AppDomain members .NET removed
+
+A DLL compiled against .NET Framework that calls an `AppDomain` or `AppDomainSetup` member .NET removed fails with
+`MissingMethodException` when the call runs, for example `Method not found: 'System.Reflection.Emit.AssemblyBuilder
+System.AppDomain.DefineDynamicAssembly(...)'` or `'System.String System.AppDomainSetup.get_ConfigurationFile()'`. Move to
+a version of the library that runs on .NET when there is one (the entries above). When there isn't, and the application
+can't change the DLL, the optional **`webForCore.Compat`** package puts those members back:
+
+```xml
+<PackageReference Include="webForCore.Compat" Version="0.10.4" />
+```
+
+It brings .NET Framework 4.8's `System.AppDomain` and `System.AppDomainSetup`, for code compiled against .NET Framework's
+`mscorlib` only (the application's own code keeps .NET's, and compiles as before), with a replacement `mscorlib.dll`
+facade that sends those two types to them:
+
+- `DefineDynamicAssembly` (every overload) is .NET's `AssemblyBuilder.DefineDynamicAssembly`; `Save` and `RunAndSave`
+  give an assembly that runs but isn't saved, and evidence and permission sets are ignored, as .NET has no code access
+  security. This is what Castle.Core 3.x's DynamicProxy (and so NHibernate 4.x's lazy-loading proxies) calls.
+- `SetupInformation` describes the application as ASP.NET's application domain did: `ApplicationBase` the site's folder,
+  `PrivateBinPath` `bin_dotnet`, `PrivateBinPathProbe` `*`, `ConfigurationFile` the site's `web.config`
+  (Autofac.Configuration 3.x reads it).
+- The members .NET kept do what .NET's do; `CreateDomain` and `Unload` throw `PlatformNotSupportedException`, as .NET's do.
+
+**The limit:** .NET's `Thread.GetDomain()` returns .NET's `AppDomain`, so a .NET Framework DLL's call to
+`Thread.GetDomain()` fails with `MissingMethodException` *with* the package, where it works without it; that is why the
+package is optional. In the packages of 32 migrated applications, the .NET Framework builds that call it are
+log4net's `EventLogAppender` constructor (log4net 2.0.3 and earlier; from 2.0.8 an application on .NET gets the
+.NET Standard build, which doesn't) and Castle.Core 3.3's `DictionaryAdapterFactory` (not DynamicProxy; Glimpse 1.8 and
+NSubstitute 1.x carry copies of it). If the application uses one of those, don't add the package. Otherwise look for
+others in the application's own .NET Framework DLLs (`grep -l GetDomain bin_dotnet/*.dll` finds candidates) and test
+the pages that use them. Members whose signatures name types .NET doesn't have
+(`ActivationContext`, `ApplicationTrust`, `AppDomainManager`, `CrossAppDomainDelegate`, `DoCallBack`) aren't there with
+or without it.
+
 ## 4. Program.cs
 
 ```csharp

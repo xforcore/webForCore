@@ -147,6 +147,11 @@ namespace System.Web.Hosting
             // |DataDirectory| themselves read it (System.Data.SQLite: Bonobo Git Server's database was created in
             // bin_dotnet; SqlClient's AttachDbFilename). One application per worker process, so it is that application's (#50).
             AppDomain.CurrentDomain.SetData("DataDirectory", Path.Combine(physicalPath, HttpRuntime.DataDirectoryName));
+            // And the application's folder and virtual path, as ASP.NET's ApplicationManager put them in the domain's data
+            // on .NET Framework (PopulateDomainBindings: ".appPath", ".appVPath"): code that reads them there, and
+            // webForCore.Compat's AppDomainSetup (ApplicationBase, PrivateBinPath, ConfigurationFile), find them.
+            AppDomain.CurrentDomain.SetData(".appPath", physicalPath);
+            AppDomain.CurrentDomain.SetData(".appVPath", virtualPath);
             if (iisModules) WebFormsForCore.Hosting.IIS.WebServerModules.Configuration = new WebFormsForCore.Hosting.IIS.WebServerConfiguration(physicalPath);
             if (useAspNetCoreSession) SessionState.SessionStateModule.UseAspNetCoreSessionProvider();
 

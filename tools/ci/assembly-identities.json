@@ -71,6 +71,8 @@
 
   "WebFormsForCore.Serialization.Formatters": { "own": "the BinaryFormatter port System.Web uses (docs/NAMESPACES.md)" },
   "WebFormsForCore.Compilers": { "own": "Roslyn's csc and vbc for run-time compilation" },
+  "WebFormsForCore.Compat": { "own": "webForCore.Compat's System.AppDomain and System.AppDomainSetup (optional; docs/MIGRATING.md)" },
+  "mscorlib": { "package": "Microsoft.NETFramework.ReferenceAssemblies.net48", "version": "1.0.3", "path": "build/.NETFramework/v4.8/mscorlib.dll" },
   "aspnetcore_compiler": { "own": "aspnet_compiler for .NET" },
   "webforcore-host": { "own": "the host that runs applications in worker processes" },
   "webforcore-regsql": { "own": "aspnet_regsql for .NET, the webForCore.RegSql tool" },
