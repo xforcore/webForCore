@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- webForCore.Compat's mscorlib.dll (packed by src/WebFormsForCore.Compat): .NET's mscorlib facade, with
+         System.AppDomain and System.AppDomainSetup sent to WebFormsForCore.Compat. It has no code: after compiling, the
+         Build tool's mscorlibfacade command copies the type forwards of the .NET it builds with (every one: the same
+         names to the same assemblies), but those two. Its identity is .NET Framework's mscorlib (4.0.0.0, the ECMA key)
+         and its file version above .NET's own facade's, so that the SDK and the host keep this copy in an application
+         that references webForCore.Compat. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>mscorlib</AssemblyName>
+        <AssemblyVersion>4.0.0.0</AssemblyVersion>
+        <!-- Above any .NET's mscorlib.dll (10.0.1426.52326 in .NET 10.0.14). -->
+        <FileVersion>99.0.0.0</FileVersion>
+        <InformationalVersion>$(Version)</InformationalVersion>
+        <SignAssembly>true</SignAssembly>
+        <PublicSign>true</PublicSign>
+        <AssemblyOriginatorKeyFile>..\SigningKey\ECMA.snk</AssemblyOriginatorKeyFile>
+        <IsPackable>false</IsPackable>
+        <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <NetCoreMscorlib>$(NetCoreRoot)shared/Microsoft.NETCore.App/$(BundledNETCoreAppPackageVersion)/mscorlib.dll</NetCoreMscorlib>
+        <WebForCoreBuildTool>$(MSBuildThisFileDirectory)../../lib/WebFormsForCore.Build/net10.0/WebFormsForCore.Build.NetCore.dll</WebForCoreBuildTool>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\WebFormsForCore.Compat\WebFormsForCore.Compat.csproj" ReferenceOutputAssembly="false" />
+    </ItemGroup>
+
+    <Target Name="WebForCoreMscorlibForwards" AfterTargets="CoreCompile" Condition="'@(IntermediateAssembly)' != ''"
+            Inputs="@(IntermediateAssembly);$(NetCoreMscorlib)" Outputs="$(IntermediateOutputPath)mscorlib.forwards">
+        <Error Condition="!Exists('$(NetCoreMscorlib)')" Text=".NET's mscorlib facade isn't at $(NetCoreMscorlib)." />
+        <Error Condition="!Exists('$(WebForCoreBuildTool)')" Text="Build src/WebFormsForCore.Build first (it writes $(WebForCoreBuildTool))." />
+        <Exec Command="dotnet &quot;$(WebForCoreBuildTool)&quot; mscorlibfacade &quot;@(IntermediateAssembly->'%(FullPath)')&quot; &quot;$(NetCoreMscorlib)&quot; &quot;$(MSBuildThisFileDirectory)../WebFormsForCore.Compat/bin/$(Configuration)/net10.0/WebFormsForCore.Compat.dll&quot;" />
+        <Touch Files="$(IntermediateOutputPath)mscorlib.forwards" AlwaysCreate="true" />
+    </Target>
+</Project>

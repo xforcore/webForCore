@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A library compiled against .NET Framework 4.8's mscorlib, as the DLLs webForCore.Compat is for are (Castle.Core
+       3.x, Autofac.Configuration 3.x): tools/ci/compat-smoke.sh builds it first, and the app references its DLL. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>FrameworkLib</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

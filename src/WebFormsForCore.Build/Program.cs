@@ -16,6 +16,8 @@ namespace WebFormsForCore.Build
 
 			switch (args[0])
 			{
+				case "mscorlibfacade":
+					return MscorlibFacade.Run(args[1], args[2], args[3]);
 				case "createdesignerfiles":
 					var task2 = new CreateAspDesignerFiles();
 					task2.LogToConsole = true;

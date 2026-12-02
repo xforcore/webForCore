@@ -197,6 +197,11 @@ jobs:
         timeout-minutes: 20
         run: tools/ci/package-smoke.sh "$RUNNER_TEMP/packages" ${{ steps.version.outputs.version }}
 
+      # The optional webForCore.Compat package: a .NET Framework DLL's calls to AppDomain members .NET removed.
+      - name: Compat package smoke test
+        timeout-minutes: 15
+        run: tools/ci/compat-smoke.sh "$RUNNER_TEMP/packages" ${{ steps.version.outputs.version }}
+
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
@@ -277,6 +282,10 @@ jobs:
       - name: Package smoke test
         timeout-minutes: 20
         run: tools/ci/package-smoke.sh "$RUNNER_TEMP/packages" 0.0.0-windows.${{ github.run_number }}
+
+      - name: Compat package smoke test
+        timeout-minutes: 15
+        run: tools/ci/compat-smoke.sh "$RUNNER_TEMP/packages" 0.0.0-windows.${{ github.run_number }}
 
   # The Web API gate on IIS 10 (#78): the same sample built for .NET Framework 4.8 against Microsoft's packages, served by
   # IIS (integrated pipeline; the classic one is recorded too), gets the requests WebApi.Gate.Tests sent to it on Kestrel (Linux), and
