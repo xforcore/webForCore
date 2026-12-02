@@ -51,8 +51,10 @@ string[] microsoftFiles =
 (string File, string Rule, string Why)[] known =
 [
     // .NET Framework's NameValueCollection wire format: NameObjectCollectionBase's comparer, version, protected members
-    // and constructor, and the culture of a CaseInsensitiveComparer/HashCodeProvider, have no public API on .NET. Parked
-    // by the maintainer until .NET Framework wire compatibility for NameValueCollection is decided (#57).
+    // and constructor, and the culture of a CaseInsensitiveComparer/HashCodeProvider, have no public API on .NET. Kept
+    // by the maintainer's decision (2 Dec 2026, #57): .NET Framework wire compatibility for NameValueCollection and its
+    // subclasses (session and view state shared with .NET Framework 4.8 servers) outweighs the rule here. A .NET update
+    // that renames the fields fails Serialization.Tests' wire-layout fixtures.
     ("src/WebFormsForCore.Serialization.Formatters/Serialization/Formatters/Binary/FrameworkSurrogates.cs", "non-public reflection", "#57"),
     // Microsoft's own CreateNonPublicInstance, unchanged from the reference source.
     ("src/WebFormsForCore.Web/HttpRuntime.cs", "non-public reflection", "reference source"),
