@@ -1977,6 +1977,14 @@ namespace System.Web {
         /// </remarks>
         public CancellationToken ClientDisconnectedToken {
             get {
+#if NETCOREAPP
+                // webForCore: ASP.NET Core's token for the request, which a client's disconnect cancels, as IIS's
+                // integrated pipeline cancels this one (AspNetCoreWorkerRequest.IsClientConnected reads it too). ASP.NET
+                // Boilerplate passes it to every Entity Framework query (#252).
+                if (_wr is AspNetCoreWorkerRequest aspNetCoreRequest) {
+                    return aspNetCoreRequest.Context.RequestAborted;
+                }
+#endif
                 IIS7WorkerRequest wr = _wr as IIS7WorkerRequest;
                 CancellationToken cancellationToken;
                 if (wr != null && wr.TryGetClientDisconnectedCancellationToken(out cancellationToken)) {
