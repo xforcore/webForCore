@@ -117,6 +117,10 @@ commit that made it, and its issue, say why.
   .NET's `Trace.Refreshing`, `TraceSource.Initializing` and `Switch.Initializing` as the reference source's
   `TraceInternal`, `TraceSource` and `Switch` read the section, over the reference source's configuration classes.
   machine.config declares the section with `System.Diagnostics.SystemDiagnosticsSection` instead of `IgnoreSection`.
+- **machine.config declares `uri` as .NET Framework's does** (`System.Configuration.UriSection, System`), not as
+  `IgnoreSection` (#255): a web.config may declare a section again only as an equivalent one, and applications copied
+  .NET Framework's declaration (DasBlog, from DotNetOpenAuth's setup); with `IgnoreSection` every page was a
+  Configuration Error.
 - **A restart drains as on .NET Framework** (#181): the host object (`AspNetCoreHost`, Cassini's registered object)
   unregisters as soon as the hosting environment stops it, as IIS's `ISAPIRuntime` does, so the old worker's requests
   are drained by `HttpRuntime.Dispose` for `<httpRuntime shutdownTimeout>`, unchanged from the reference source.

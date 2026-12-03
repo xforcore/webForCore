@@ -36,6 +36,18 @@ namespace IISGate
             Assert.Contains("sessionState: System.Web.Configuration.SessionStateSection", body);
         }
 
+        // #255: a web.config that declares the uri section again as .NET Framework's machine.config does (DasBlog) made every
+        // page a Configuration Error ("Section or group name 'uri' is already defined"): webForCore's machine.config declared
+        // it as IgnoreSection. The sample's web.config declares it so; the section is .NET's UriSection, with its settings.
+        [Fact]
+        public async Task WebConfigDeclaresTheUriSectionAsMachineConfigDoes()
+        {
+            var (response, body) = await Get("/regressions/UriSection.aspx");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("section: System.Configuration.UriSection", body);
+            Assert.Contains("idn: All", body);
+        }
+
         // #2: two CacheDependency objects on one file under different spellings threw "Item has already been added" in
         // FileChangesMonitor on Linux (eShopLegacyMVC: @Styles.Render when two first requests rendered the bundles), and
         // a change to the file must reach both.
