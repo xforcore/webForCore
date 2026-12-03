@@ -180,6 +180,43 @@ namespace HostTests
             Assert.True(worker.WaitForExit(30000), "the worker was still running 30 s after its host ended");
         }
 
+        // IIS's integrated pipeline resolves the types of <system.webServer><modules> before Application_Start, and a type
+        // name without its assembly makes ASP.NET load the bin folder's assemblies (<add assembly="*"/>) to look for it. So
+        // an application finds every bin assembly loaded at start, even when BuildManager's preStartInitList.web cache spares
+        // it the bin scan for PreApplicationStartMethods, as on every start after the first. SmartStoreNET registers its
+        // administration's routes from the loaded assemblies, and SmartStore.Admin is referenced by nothing: from the second
+        // start on, /admin was its 404 page, because webForCore resolved the modules' types after Application_Start.
+        [Fact]
+        public async Task EveryStartFindsTheBinFolderLoadedInApplicationStart()
+        {
+            var address = new Uri($"http://127.0.0.1:{FreePort()}");
+            var start = WebForCoreHost.StartInfo(Repository, SampleDirectory, Sample, new Dictionary<string, string>
+            {
+                ["Kestrel__Endpoints__Http__Url"] = address.ToString(),
+            }, out var temp);
+            using var host = new Running(start, address, temp);
+            var response = await host.GetAsync("/BinOnly.aspx");
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.True(body.StartsWith("loaded at start: True;", StringComparison.Ordinal), host.Unexpected("/BinOnly.aspx", response, body));
+            var firstProcess = body.Substring(body.IndexOf("process=", StringComparison.Ordinal));
+
+            for (int restart = 1; restart <= 2; restart++)
+            {
+                Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("/Restart.aspx")).StatusCode);
+                // The next worker answers once the old one has handed over.
+                var deadline = DateTime.UtcNow.AddSeconds(60);
+                do
+                {
+                    await Task.Delay(500);
+                    response = await host.Client.GetAsync("/BinOnly.aspx");
+                    body = await response.Content.ReadAsStringAsync();
+                }
+                while (DateTime.UtcNow < deadline && (response.StatusCode != HttpStatusCode.OK || body.EndsWith(firstProcess, StringComparison.Ordinal)));
+                Assert.True(body.StartsWith("loaded at start: True;", StringComparison.Ordinal), host.Unexpected($"/BinOnly.aspx after restart {restart}", response, body));
+                firstProcess = body.Substring(body.IndexOf("process=", StringComparison.Ordinal));
+            }
+        }
+
         // #241: an application whose plugin manager copies its plugin assemblies to Temporary ASP.NET Files before it starts,
         // renaming a copy in use out of the way, then loads them and compiles pages against them (PluginManager.cs, as
         // nopCommerce's and SmartStoreNET's do), restarts while a request goes on: each time, its next worker replaces the

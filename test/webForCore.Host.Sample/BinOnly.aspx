@@ -1,0 +1,1 @@
+<%@ Page Language="C#" %><%-- Whether HostBinOnly (in bin, referenced by nothing) was loaded when Application_Start ran (Global.asax), and the worker's process. --%><% Response.ContentType = "text/plain"; Response.Write("loaded at start: " + ASP.global_asax.BinOnlyLoadedAtStart + "; process=" + System.Environment.ProcessId); %>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- An assembly in test/webForCore.Host.Sample's bin that nothing references, as SmartStoreNET's SmartStore.Admin is in
+       its site's bin: only ASP.NET's load of the bin folder (<compilation><assemblies><add assembly="*"/>) loads it. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>HostBinOnly</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>
