@@ -143,6 +143,10 @@ These differences from .NET Framework projects come up when converting:
   System.Resources.Extensions assembly at runtime` (#36, Subtext). Add
   `<GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>` and a reference to the
   `System.Resources.Extensions` package.
+- **A `licenses.licx`** (Visual Studio adds one for licensed controls) fails with `MSB4803: The task "LC" is not
+  supported on the .NET Core version of MSBuild` (#258, DasBlog): .NET's MSBuild has no license compiler. Take it out of
+  the build, `<EmbeddedResource Remove="licenses.licx" />`. Controls whose free editions need no compiled license
+  (FreeTextBox) work as before.
 - **The C# version.** .NET Framework projects compiled with the C# of their time: 7.3 by default, or what "latest" meant
   then. On net10.0 the default is the newest, and C# 14's first-class span conversions resolve some calls differently
   (`CS0029: Cannot implicitly convert type 'System.ReadOnlySpan<char>' to 'string'`, YAF.NET's ServiceStack.Text). A
@@ -263,7 +267,7 @@ too, which fails (`CS0103: The name 'lbl' does not exist in the current context`
     <RazorCompileOnPublish>false</RazorCompileOnPublish>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="webForCore" Version="0.10.4" />
+    <PackageReference Include="webForCore" Version="0.10.5" />
   </ItemGroup>
   <ItemGroup>
     <!-- CodeFile= pages and controls, Global.asax and App_Code are compiled at run time, as on IIS. -->
@@ -283,7 +287,7 @@ too, which fails (`CS0103: The name 'lbl' does not exist in the current context`
 ## 3. References
 
 Remove the .NET Framework references and Microsoft's ASP.NET NuGet packages. With the packages, add
-`<PackageReference Include="webForCore" Version="0.10.4" />` (the "Always" set below) and, for the frameworks the app
+`<PackageReference Include="webForCore" Version="0.10.5" />` (the "Always" set below) and, for the frameworks the app
 uses, the package of the same name with the `src/` folder's `webForCore.System.`/`webForCore.` prefix replaced by
 `webForCore.` (`webForCore.Web.Mvc`, `webForCore.Web.Http.WebHost`, `webForCore.Microsoft.AspNet.SignalR.SystemWeb`,
 `webForCore.Microsoft.Owin.Security.Cookies`, `webForCore.Web.Optimization`, ...).
@@ -481,7 +485,7 @@ These came up migrating real applications; each names one that needed it.
   `MembershipUser` and has `using System.Web.Security;` gets `CS0104: 'MembershipUser' is an ambiguous reference`
   (MVCForum). Keep it out of that library's compilation, as it was:
   ```xml
-  <PackageReference Include="webForCore.Web.ApplicationServices" Version="0.10.4" ExcludeAssets="compile" />
+  <PackageReference Include="webForCore.Web.ApplicationServices" Version="0.10.5" ExcludeAssets="compile" />
   ```
 - **A package's .NET Standard build can have less than its `net45` build** (#31). NuGet picks the .NET Standard build
   for .NET 10, and some packages built it with a smaller API. WindowsAzure.Storage 9.x has no synchronous blob methods
@@ -512,8 +516,8 @@ These came up migrating real applications; each names one that needed it.
   built on Microsoft's (IdentityServer3.Contrib.AccessTokenValidation on `Microsoft.Owin.Security.Jwt` 4.0.1) gets
   webForCore's as long as the application references webForCore's; the original package is used as it is.
   ```xml
-  <PackageReference Include="webForCore.Microsoft.Owin.Security.OpenIdConnect" Version="0.10.4" />
-  <PackageReference Include="webForCore.Microsoft.Owin.Security.Jwt" Version="0.10.4" />
+  <PackageReference Include="webForCore.Microsoft.Owin.Security.OpenIdConnect" Version="0.10.5" />
+  <PackageReference Include="webForCore.Microsoft.Owin.Security.Jwt" Version="0.10.5" />
   ```
   OpenID Connect, JWT, WS-Federation and Active Directory are built against **IdentityModel 8.19.1**, the version
   CoreWCF (System.Web.Extensions) brings to every webForCore application, where Microsoft's packages use 5.x
@@ -600,7 +604,10 @@ These came up migrating real applications; each names one that needed it.
     included. What changed for Orchard: `IInterceptor.Instantiate(string entityName, object id)` (no `EntityMode`),
     `DriverBase.InitializeParameter(DbParameter, ...)`, `new EntityKey(id, persister)`,
     `IClassMetadata.GetPropertyValues(obj)`/`SetPropertyValues(obj, values)`, `ICache`'s new async members, and
-    NHibernate.Caches.SysCache2 5.x.
+    NHibernate.Caches.SysCache2 5.x. An application that can't move off 4.x avoids the batcher in its configuration
+    (#254, N2 CMS): `adonet.factory_class` = `NHibernate.AdoNet.NonBatchingBatcherFactory, NHibernate` (the SQL Server
+    driver creates its batching batcher whatever `adonet.batch_size` is); statements then go one by one. Its own
+    lazy-loading proxies still need 5.1, or `webForCore.Compat` (below).
 
 ### Old .NET Framework DLLs that call AppDomain members .NET removed
 
@@ -611,7 +618,7 @@ a version of the library that runs on .NET when there is one (the entries above)
 can't change the DLL, the optional **`webForCore.Compat`** package puts those members back:
 
 ```xml
-<PackageReference Include="webForCore.Compat" Version="0.10.4" />
+<PackageReference Include="webForCore.Compat" Version="0.10.5" />
 ```
 
 It brings .NET Framework 4.8's `System.AppDomain` and `System.AppDomainSetup`, for code compiled against .NET Framework's

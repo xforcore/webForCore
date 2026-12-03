@@ -34,8 +34,8 @@ namespace WebFormsForCore.Hosting.IIS
 		}
 
 		// The managed modules' types, resolved, as IIS's integrated pipeline resolved them before Application_Start (the
-		// special HttpApplication's RegisterEventSubscriptionsWithIIS built its module collection first: "Application_OnStart
-		// is called after Module.Init (Integrated mode)"). A type name without its assembly makes BuildManager.GetType search
+		// special HttpApplication's RegisterEventSubscriptionsWithIIS creates its module collection, then has Application_Start
+		// called, then runs the modules' Init). A type name without its assembly makes BuildManager.GetType search
 		// the application's assemblies, which loads the bin folder's (<compilation><assemblies><add assembly="*"/>), so an
 		// application found every bin assembly loaded in Application_Start, even on the starts where preStartInitList.web
 		// spared it the bin scan for PreApplicationStartMethods. SmartStoreNET registers its administration's routes from the
