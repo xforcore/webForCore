@@ -36,6 +36,18 @@ namespace IISGate
             Assert.Contains("sessionState: System.Web.Configuration.SessionStateSection", body);
         }
 
+        // #255: a web.config that declares the uri section again as .NET Framework's machine.config does (DasBlog) made every
+        // page a Configuration Error ("Section or group name 'uri' is already defined"): webForCore's machine.config declared
+        // it as IgnoreSection. The sample's web.config declares it so; the section is .NET's UriSection, with its settings.
+        [Fact]
+        public async Task WebConfigDeclaresTheUriSectionAsMachineConfigDoes()
+        {
+            var (response, body) = await Get("/regressions/UriSection.aspx");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("section: System.Configuration.UriSection", body);
+            Assert.Contains("idn: All", body);
+        }
+
         // #252: Response.ClientDisconnectedToken (an integrated-pipeline API on IIS) threw PlatformNotSupportedException:
         // ASP.NET Boilerplate passes it to every Entity Framework query, so logging in failed. It is canceled when the
         // client disconnects.
