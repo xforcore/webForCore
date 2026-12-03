@@ -36,6 +36,30 @@ namespace IISGate
             Assert.Contains("sessionState: System.Web.Configuration.SessionStateSection", body);
         }
 
+        // #252: Response.ClientDisconnectedToken (an integrated-pipeline API on IIS) threw PlatformNotSupportedException:
+        // ASP.NET Boilerplate passes it to every Entity Framework query, so logging in failed. It is canceled when the
+        // client disconnects.
+        [Fact]
+        public async Task ClientDisconnectedTokenIsCanceledWhenTheClientDisconnects()
+        {
+            var (response, body) = await Get("/regressions/ClientDisconnected.aspx");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("token: available; can be canceled: True; canceled: False", body);
+
+            using (var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _server.Client.GetAsync("/regressions/ClientDisconnected.aspx?wait=1", cancel.Token));
+            }
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            do
+            {
+                await Task.Delay(500);
+                (_, body) = await Get("/regressions/ClientDisconnected.aspx?status=1");
+            }
+            while (body != "waited: canceled" && body != "waited: not canceled" && DateTime.UtcNow < deadline);
+            Assert.Equal("waited: canceled", body);
+        }
+
         // #2: two CacheDependency objects on one file under different spellings threw "Item has already been added" in
         // FileChangesMonitor on Linux (eShopLegacyMVC: @Styles.Render when two first requests rendered the bundles), and
         // a change to the file must reach both.
