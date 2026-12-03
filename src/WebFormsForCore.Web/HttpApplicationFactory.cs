@@ -174,6 +174,12 @@ namespace System.Web {
 
                             WebBaseEvent.RaiseSystemEvent(this, WebEventCodes.ApplicationStart);
 
+#if NETCOREAPP
+                            // webForCore: <system.webServer><modules>' types first, as IIS's integrated pipeline resolved
+                            // them before Application_Start (WebServerModules.ResolveTypes).
+                            WebFormsForCore.Hosting.IIS.WebServerModules.ResolveTypes();
+#endif
+
                             // fire outside of impersonation as HttpApplication logic takes
                             // care of impersonation by itself
                             FireApplicationOnStart(context);

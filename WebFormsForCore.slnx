@@ -184,6 +184,7 @@
     <Project Path="test/webForCore.IIS.Sample.StrongUser/webForCore.IIS.Sample.StrongUser.csproj" />
     <Project Path="test/webForCore.IIS.Sample.CodeBaseLib/webForCore.IIS.Sample.CodeBaseLib.csproj" />
     <Project Path="test/webForCore.Host.Tests/webForCore.Host.Tests.csproj" />
+    <Project Path="test/webForCore.Host.BinOnly/webForCore.Host.BinOnly.csproj" />
     <Project Path="test/webForCore.Host.Plugin/webForCore.Host.Plugin.csproj" />
     <Project Path="test/webForCore.Host.Sample/webForCore.Host.Sample.csproj" />
     <Project Path="test/webForCore.Precompiled.Host/webForCore.Precompiled.Host.csproj" />

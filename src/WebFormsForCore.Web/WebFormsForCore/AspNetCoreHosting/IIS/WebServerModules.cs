@@ -33,6 +33,51 @@ namespace WebFormsForCore.Hosting.IIS
 			return virtualPath.Length == 0 ? "/" : virtualPath;
 		}
 
+		// The managed modules' types, resolved, as IIS's integrated pipeline resolved them before Application_Start (the
+		// special HttpApplication's RegisterEventSubscriptionsWithIIS built its module collection first: "Application_OnStart
+		// is called after Module.Init (Integrated mode)"). A type name without its assembly makes BuildManager.GetType search
+		// the application's assemblies, which loads the bin folder's (<compilation><assemblies><add assembly="*"/>), so an
+		// application found every bin assembly loaded in Application_Start, even on the starts where preStartInitList.web
+		// spared it the bin scan for PreApplicationStartMethods. SmartStoreNET registers its administration's routes from the
+		// loaded assemblies, and nothing references SmartStore.Admin: /admin was its 404 page from the second start on.
+		// webForCore's pipeline is classic (Apply runs in the HttpApplications' InitModules, after Application_Start), so
+		// HttpApplicationFactory resolves them here first. A type that can't be resolved is left to Apply, which reports it.
+		internal static void ResolveTypes()
+		{
+			var config = Configuration;
+			if (config == null) return;
+			var section = Element(config.GetSection("/"), "modules");
+			if (section == null) return;
+			var modules = new List<KeyValuePair<string, string>>();
+			foreach (var item in section.Elements())
+			{
+				var name = Attr(item, "name");
+				switch (item.Name.LocalName)
+				{
+					case "clear":
+						modules.Clear();
+						break;
+					case "remove":
+						if (name != null) modules.RemoveAll(m => string.Equals(m.Key, name, StringComparison.OrdinalIgnoreCase));
+						break;
+					case "add":
+						var type = Attr(item, "type");
+						if (name != null && type != null) modules.Add(new KeyValuePair<string, string>(name, type));
+						break;
+				}
+			}
+			foreach (var module in modules)
+			{
+				try
+				{
+					_ = new HttpModuleAction(module.Key, module.Value).Entry;
+				}
+				catch (Exception)
+				{
+				}
+			}
+		}
+
 		internal static void Apply(HttpModuleCollection modules)
 		{
 			var config = Configuration;
