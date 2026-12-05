@@ -48,8 +48,11 @@ run() {
   wait_ready "http://127.0.0.1:$port/Default.aspx" $server server.log
   # Paths with / (Windows' \\), without a trailing one.
   http "http://127.0.0.1:$port/Default.aspx" | tr '\\' / | sed 's|/$||' > report.txt
+  # The application's own code compiled at run time (#260).
+  http "http://127.0.0.1:$port/Uses.aspx" > uses.txt
   stop_server $server server.log; server=
   echo "--- Default.aspx ($*):"; cat report.txt
+  echo "--- Uses.aspx ($*):"; cat uses.txt; echo
 }
 
 fail=0
@@ -70,10 +73,12 @@ expect_path appPath App
 expect "GetAssemblies: yes"
 expect "CreateDomain: PlatformNotSupportedException"
 expect "Thread.GetDomain: MissingMethodException"
+grep -q -x -F "compiled: True; System.Private.CoreLib" uses.txt || { echo "expected Uses.aspx: compiled: True; System.Private.CoreLib"; fail=1; }
 
 run 5196 -p:UseCompat=false
 expect "DefineDynamicAssembly: MissingMethodException"
 expect "PrivateBinPath: MissingMethodException"
 expect "GetAssemblies: yes"
 expect "Thread.GetDomain: Compat"
+grep -q -x -F "compiled: True; System.Private.CoreLib" uses.txt || { echo "expected Uses.aspx: compiled: True; System.Private.CoreLib"; fail=1; }
 exit $fail
