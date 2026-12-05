@@ -958,6 +958,12 @@ namespace System.Web.Configuration {
         // and other types of System.Web.Services.
         private static readonly System.Collections.Generic.HashSet<string> s_duplicatesOfSystemWebTypes =
             new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "System.Web.Services.Description" };
+
+        // webForCore: webForCore.Compat's runtime-only assembly, .NET Framework's System.AppDomain and AppDomainSetup for .NET
+        // Framework DLLs (through its mscorlib facade). Code compiled for .NET uses .NET's AppDomain: compiled against both,
+        // a page, view or App_Code file that names it was CS0433 (#260, SmartStoreNET's SystemInfo view).
+        private static readonly System.Collections.Generic.HashSet<string> s_runtimeOnlyAssemblies =
+            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "WebFormsForCore.Compat" };
 #endif
 
 		internal Assembly[] LoadAllAssembliesFromAppDomainBinDirectory() {
@@ -991,7 +997,7 @@ namespace System.Web.Configuration {
 #if !NETFRAMEWORK
                         // webForCore: .NET packages in the output folder that define System.Web's own types again; pages
                         // compile against System.Web's assemblies only, as on .NET Framework (CS0433 otherwise).
-                        if (s_duplicatesOfSystemWebTypes.Contains(assemblyName))
+                        if (s_duplicatesOfSystemWebTypes.Contains(assemblyName) || s_runtimeOnlyAssemblies.Contains(assemblyName))
                             continue;
 #endif
 
