@@ -189,7 +189,10 @@ These differences from .NET Framework projects come up when converting:
   editors) fail: `CS0234: The type or namespace name 'Design' does not exist in the namespace 'System.Web.UI'` (DNN 9's
   `LocalizationExpressionBuilderEditor`). Nothing uses them at run time: remove them from the build
   (`<Compile Remove="...Editor.cs" />`). `[ExpressionEditor("...")]`, `[Designer("...")]` and `[Editor("...", ...)]`
-  that name them by string keep working; one that names them with `typeof` needs the string form.
+  that name them by string keep working; one that names them with `typeof` needs the string form. Prebuilt .NET
+  Framework controls whose attributes name their designers and editors with `typeof` (BasicFrame's BasicDatePicker)
+  need no change: webForCore leaves out a control's attributes that can't be built, as nothing reads them at run time
+  (#257; 0.10.5 and earlier: `Parser Error: Could not resolve type '...Designer'`).
 - **Project references are transitive.** A project now sees the packages and projects its references use.
   - Packages pinned at different versions in different projects fail with `NU1605: Detected package downgrade`.
     Use the highest version everywhere (#39, FunnelWeb's Iesi.Collections).

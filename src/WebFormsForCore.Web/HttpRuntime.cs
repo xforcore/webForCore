@@ -112,6 +112,11 @@ namespace System.Web
 		{
 			AddAppDomainTraceMessage("*HttpRuntime::cctor");
 
+#if NETCOREAPP
+			// webForCore: prebuilt controls whose design-time attributes name System.Design's types (#257).
+			WebFormsForCore.DesignTimeAttributesTypeDescriptionProvider.Register();
+#endif
+
 			StaticInit();
 
 			_theRuntime = new HttpRuntime();
