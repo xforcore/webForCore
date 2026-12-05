@@ -3,7 +3,8 @@
 # Framework 4.8 (compat-smoke/FrameworkLib) that calls AppDomain and AppDomainSetup members .NET removed, built from the
 # packages in <package folder> and run under webforcore-host. With webForCore.Compat the DLL's calls work; without it
 # (-p:UseCompat=false) they fail with MissingMethodException, as on .NET; Thread.GetDomain(), the package's known limit
-# (docs/MIGRATING.md), fails with it.
+# (docs/MIGRATING.md), fails with it. The DLL also has a control whose designer is System.Design's (Picker.cs): a page with
+# it parses and runs with and without the package (#257).
 # Usage: tools/ci/compat-smoke.sh <package folder> <version>
 set -euo pipefail
 packages=$(cd "$1" && { pwd -W 2>/dev/null || pwd; }); version=$2
@@ -50,9 +51,12 @@ run() {
   http "http://127.0.0.1:$port/Default.aspx" | tr '\\' / | sed 's|/$||' > report.txt
   # The application's own code compiled at run time (#260).
   http "http://127.0.0.1:$port/Uses.aspx" > uses.txt
+  # A prebuilt control whose design-time attributes name types .NET doesn't have (#257).
+  http "http://127.0.0.1:$port/Designer.aspx" > designer.txt
   stop_server $server server.log; server=
   echo "--- Default.aspx ($*):"; cat report.txt
   echo "--- Uses.aspx ($*):"; cat uses.txt; echo
+  echo "--- Designer.aspx ($*):"; head -c 2000 designer.txt; echo
 }
 
 fail=0
@@ -74,6 +78,7 @@ expect "GetAssemblies: yes"
 expect "CreateDomain: PlatformNotSupportedException"
 expect "Thread.GetDomain: MissingMethodException"
 grep -q -x -F "compiled: True; System.Private.CoreLib" uses.txt || { echo "expected Uses.aspx: compiled: True; System.Private.CoreLib"; fail=1; }
+grep -q -x -F "picker: 2026-12-05" designer.txt || { echo "expected Designer.aspx: picker: 2026-12-05"; fail=1; }
 
 run 5196 -p:UseCompat=false
 expect "DefineDynamicAssembly: MissingMethodException"
@@ -81,4 +86,5 @@ expect "PrivateBinPath: MissingMethodException"
 expect "GetAssemblies: yes"
 expect "Thread.GetDomain: Compat"
 grep -q -x -F "compiled: True; System.Private.CoreLib" uses.txt || { echo "expected Uses.aspx: compiled: True; System.Private.CoreLib"; fail=1; }
+grep -q -x -F "picker: 2026-12-05" designer.txt || { echo "expected Designer.aspx: picker: 2026-12-05"; fail=1; }
 exit $fail
