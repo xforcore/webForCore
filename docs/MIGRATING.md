@@ -270,7 +270,7 @@ too, which fails (`CS0103: The name 'lbl' does not exist in the current context`
     <RazorCompileOnPublish>false</RazorCompileOnPublish>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="webForCore" Version="0.10.6" />
+    <PackageReference Include="webForCore" Version="0.10.7" />
   </ItemGroup>
   <ItemGroup>
     <!-- CodeFile= pages and controls, Global.asax and App_Code are compiled at run time, as on IIS. -->
@@ -290,7 +290,7 @@ too, which fails (`CS0103: The name 'lbl' does not exist in the current context`
 ## 3. References
 
 Remove the .NET Framework references and Microsoft's ASP.NET NuGet packages. With the packages, add
-`<PackageReference Include="webForCore" Version="0.10.6" />` (the "Always" set below) and, for the frameworks the app
+`<PackageReference Include="webForCore" Version="0.10.7" />` (the "Always" set below) and, for the frameworks the app
 uses, the package of the same name with the `src/` folder's `webForCore.System.`/`webForCore.` prefix replaced by
 `webForCore.` (`webForCore.Web.Mvc`, `webForCore.Web.Http.WebHost`, `webForCore.Microsoft.AspNet.SignalR.SystemWeb`,
 `webForCore.Microsoft.Owin.Security.Cookies`, `webForCore.Web.Optimization`, ...).
@@ -488,7 +488,7 @@ These came up migrating real applications; each names one that needed it.
   `MembershipUser` and has `using System.Web.Security;` gets `CS0104: 'MembershipUser' is an ambiguous reference`
   (MVCForum). Keep it out of that library's compilation, as it was:
   ```xml
-  <PackageReference Include="webForCore.Web.ApplicationServices" Version="0.10.6" ExcludeAssets="compile" />
+  <PackageReference Include="webForCore.Web.ApplicationServices" Version="0.10.7" ExcludeAssets="compile" />
   ```
 - **A package's .NET Standard build can have less than its `net45` build** (#31). NuGet picks the .NET Standard build
   for .NET 10, and some packages built it with a smaller API. WindowsAzure.Storage 9.x has no synchronous blob methods
@@ -519,8 +519,8 @@ These came up migrating real applications; each names one that needed it.
   built on Microsoft's (IdentityServer3.Contrib.AccessTokenValidation on `Microsoft.Owin.Security.Jwt` 4.0.1) gets
   webForCore's as long as the application references webForCore's; the original package is used as it is.
   ```xml
-  <PackageReference Include="webForCore.Microsoft.Owin.Security.OpenIdConnect" Version="0.10.6" />
-  <PackageReference Include="webForCore.Microsoft.Owin.Security.Jwt" Version="0.10.6" />
+  <PackageReference Include="webForCore.Microsoft.Owin.Security.OpenIdConnect" Version="0.10.7" />
+  <PackageReference Include="webForCore.Microsoft.Owin.Security.Jwt" Version="0.10.7" />
   ```
   OpenID Connect, JWT, WS-Federation and Active Directory are built against **IdentityModel 8.19.1**, the version
   CoreWCF (System.Web.Extensions) brings to every webForCore application, where Microsoft's packages use 5.x
@@ -621,7 +621,7 @@ a version of the library that runs on .NET when there is one (the entries above)
 can't change the DLL, the optional **`webForCore.Compat`** package puts those members back:
 
 ```xml
-<PackageReference Include="webForCore.Compat" Version="0.10.6" />
+<PackageReference Include="webForCore.Compat" Version="0.10.7" />
 ```
 
 It brings .NET Framework 4.8's `System.AppDomain` and `System.AppDomainSetup`, for code compiled against .NET Framework's
@@ -994,6 +994,12 @@ Fix what the blocker search found (see [NAMESPACES.md](NAMESPACES.md) for replac
   application restarted in a loop, losing session state each time. Point such paths at the site
   (`<file value="../Data/currentlog.config" />` from `bin_dotnet/`, or a path set from `HttpRuntime.AppDomainAppPath`
   before configuring the library). Search the logging configuration for relative file names.
+- **`Assembly.LoadFile` of an assembly that's already loaded gives a second copy** (#264, AspxCommerce). On .NET
+  Framework, `LoadFile(path)` of a path already loaded returned the loaded assembly; on .NET it always loads the file
+  again, into a load context of its own, so its types aren't the application's: "Object of type 'X' cannot be converted
+  to type 'X'". SageFrame's service invoker found every AJAX parameter's type with
+  `Assembly.LoadFile(type.Assembly.Location).GetType(type.FullName)`; use the type itself. `Assembly.LoadFrom` on a `bin`
+  assembly returns the loaded copy (above).
 - **`AppDomain.CurrentDomain.DynamicDirectory` is null** on .NET (#139). On IIS it was the application's code
   generation folder (`Temporary ASP.NET Files/<app>/<hash>`), where plug-in loaders (nopCommerce, SmartStoreNET, and
   others descended from Umbraco's) copy plug-in DLLs before `Assembly.Load`ing them and adding them to `BuildManager`.
