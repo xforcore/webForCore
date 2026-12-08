@@ -239,6 +239,13 @@ public sealed class BuildManager
     private List<Assembly> _topLevelReferencedAssemblies = new List<Assembly>() {
         typeof(HttpRuntime).Assembly,
         typeof(System.ComponentModel.Component).Assembly,
+#if !NETFRAMEWORK
+        // webForCore: Component's assembly was System.dll on .NET Framework, so System's types were always referenced,
+        // whatever <compilation><assemblies> says (a site that <clear/>s it, Kudu). On .NET Component is in
+        // System.ComponentModel.Primitives: the System facade too, whose forwarded types' assemblies AssemblyBuilder
+        // adds (FileVersionInfo, Process, System.Collections.Specialized, ...; #265).
+        Assembly.Load("System"),
+#endif
     };
 
     private List<Assembly> TopLevelReferencedAssemblies { get { return _topLevelReferencedAssemblies; } }
